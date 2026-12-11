@@ -65,6 +65,12 @@ export interface History {
   partners: Map<PairKey, number>;
   /** Times two players were on opposite teams this session. */
   opponents: Map<PairKey, number>;
+  /**
+   * Each player's partner in their most recent game. When a court's four
+   * players allow it, the engine never re-pairs someone with this partner.
+   * Optional so hand-built histories stay valid; buildHistory fills it.
+   */
+  lastPartner?: Map<PlayerId, PlayerId>;
 }
 
 export interface PastMatch {
@@ -79,6 +85,8 @@ export interface Weights {
   partner: number;
   opponent: number;
   sitout: number;
+  /** Penalty per game played above the pool's fewest eligible player (evens out games played). */
+  games: number;
 }
 
 export type Preset = 'fair' | 'balanced' | 'social' | 'custom';
@@ -99,6 +107,12 @@ export interface EngineInput {
   courtTag?: string | null;
   /** Players in anchor + window. Default 12, or 16 when balance+spread > wait. */
   windowSize?: number;
+  /**
+   * Waits this close together (ms) count as equal in the wait term, so
+   * variety and balance decide among e.g. a foursome that came off one court.
+   * The anchor (strict queue order) is unaffected. Default 60 000.
+   */
+  waitToleranceMs?: number;
 }
 
 export interface ScoreBreakdown {
@@ -108,6 +122,7 @@ export interface ScoreBreakdown {
   repeatPartners: number;
   repeatOpponents: number;
   sitOuts: number;
+  extraGames: number;
 }
 
 export interface MatchPick {

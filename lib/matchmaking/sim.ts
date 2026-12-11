@@ -1,5 +1,5 @@
 import { pickMatch } from './engine';
-import { addMatchToHistory, emptyHistory, pairKey } from './history';
+import { addMatchToHistory, emptyHistory, pairKey, wereLastPartners } from './history';
 import type { Candidate, Preset, Stack, Weights } from './types';
 
 /** mulberry32: small, fast, seedable PRNG returning [0, 1). */
@@ -29,6 +29,8 @@ export interface SimConfig {
   preset?: Preset;
   weights?: Partial<Weights>;
   windowSize?: number;
+  /** Passed through to the engine (default 60 s). */
+  waitToleranceMs?: number;
   /** Game length ~ Normal(mean, sd) clamped to [min, max] minutes. Default 12/2/7/20. */
   gameMin?: { mean: number; sd: number; min: number; max: number };
   /** Arrivals spread uniformly over [0, arrivalWindowMin]. Default 0 (all at start). */
@@ -57,6 +59,8 @@ export interface SimMetrics {
   gamesMax: number;
   /** Share of non-deliberate partnerships that repeat an earlier one. */
   repeatPartnerRate: number;
+  /** Share of non-deliberate partnerships that repeat the player's previous game's partner. */
+  sameAsLastPartnerRate: number;
   avgTeamGap: number;
   maxConsecutiveSitOuts: number;
   fullSessionPlayers: number;
@@ -127,6 +131,7 @@ export function simulate(cfg: SimConfig): SimMetrics {
   const waits: number[] = [];
   let partnerships = 0;
   let repeats = 0;
+  let sameAsLast = 0;
   let gapSum = 0;
   let games = 0;
   let maxSitOuts = 0;
@@ -200,6 +205,7 @@ export function simulate(cfg: SimConfig): SimMetrics {
           preset: cfg.preset,
           weights: cfg.weights,
           windowSize: cfg.windowSize,
+          waitToleranceMs: cfg.waitToleranceMs,
           now,
         });
         if (!pick) break;
@@ -222,6 +228,7 @@ export function simulate(cfg: SimConfig): SimMetrics {
           if (pairKeys.has(pairKey(x, y))) continue;
           partnerships++;
           if ((history.partners.get(pairKey(x, y)) ?? 0) > 0) repeats++;
+          if (wereLastPartners(history, x, y)) sameAsLast++;
         }
         addMatchToHistory(history, { teamA: pick.teamA, teamB: pick.teamB });
         games++;
@@ -257,6 +264,7 @@ export function simulate(cfg: SimConfig): SimMetrics {
     gamesMin: counts.length ? Math.min(...counts) : 0,
     gamesMax: counts.length ? Math.max(...counts) : 0,
     repeatPartnerRate: partnerships ? repeats / partnerships : 0,
+    sameAsLastPartnerRate: partnerships ? sameAsLast / partnerships : 0,
     avgTeamGap: games ? gapSum / games : 0,
     maxConsecutiveSitOuts: maxSitOuts,
     fullSessionPlayers: full.length,

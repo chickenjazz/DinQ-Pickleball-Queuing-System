@@ -252,6 +252,80 @@ describe('null and fallback', () => {
   });
 });
 
+describe('breaking up returning foursomes', () => {
+  it('same four only: re-splits so nobody partners their last-game partner', () => {
+    // A+B vs C+D is the only perfectly balanced split, and it is exactly last game's.
+    const pool = [c('A', 2.5, 5), c('B', 4.5, 5), c('C', 3.5, 5), c('D', 3.5, 5)];
+    const history = buildHistory([{ teamA: ['A', 'B'], teamB: ['C', 'D'] }]);
+    for (const preset of ['fair', 'balanced', 'social'] as const) {
+      const pick = pickMatch({ candidates: pool, history, preset, now: NOW })!;
+      expect(sameTeam(pick, 'A', 'B')).toBe(false);
+      expect(sameTeam(pick, 'C', 'D')).toBe(false);
+    }
+    // Without a last game on record, Balanced takes the balanced split.
+    const fresh = pickMatch({ candidates: pool, preset: 'balanced', now: NOW })!;
+    expect(sameTeam(fresh, 'A', 'B')).toBe(true);
+  });
+
+  it('same four only: rotates through all three splits over three games', () => {
+    const pool = [c('A', 3, 5), c('B', 3, 5), c('C', 3, 5), c('D', 3, 5)];
+    const past: { teamA: [string, string]; teamB: [string, string] }[] = [];
+    const seen = new Set<string>();
+    for (let g = 0; g < 3; g++) {
+      const pick = pickMatch({ candidates: pool, history: buildHistory(past), now: NOW })!;
+      seen.add([pick.teamA.join('+'), pick.teamB.join('+')].sort().join(' v '));
+      past.push({ teamA: pick.teamA, teamB: pick.teamB });
+    }
+    expect(seen.size).toBe(3);
+  });
+
+  it('a deliberate pair keeps its partnership even though it was last game\'s', () => {
+    const pool = [c('A', 3, 5, { pairId: 'P' }), c('B', 3, 5, { pairId: 'P' }), c('C', 3, 5), c('D', 3, 5)];
+    const history = buildHistory([{ teamA: ['A', 'B'], teamB: ['C', 'D'] }]);
+    const pick = pickMatch({ candidates: pool, history, now: NOW })!;
+    expect(sameTeam(pick, 'A', 'B')).toBe(true); // pair stays; C+D cannot avoid each other
+  });
+
+  it('waits within the tolerance count as equal, so variety breaks up a stale foursome', () => {
+    // W1–W4 came off court 50 s ago together (and have played together all session);
+    // R1–R4 just came off another court. The anchor is still strictly W1.
+    const SEC = 1000;
+    const pool = [
+      c('W1', 3.5, 50 / 60),
+      ...['W2', 'W3', 'W4'].map((id) => c(id, 3.5, 50 / 60)),
+      ...['R1', 'R2', 'R3', 'R4'].map((id) => ({ ...c(id, 3.5, 0), waitSince: NOW - 5 * SEC })),
+    ];
+    const history = buildHistory([
+      { teamA: ['W1', 'W2'], teamB: ['W3', 'W4'] },
+      { teamA: ['W1', 'W3'], teamB: ['W2', 'W4'] },
+      { teamA: ['R1', 'R2'], teamB: ['R3', 'R4'] },
+    ]);
+    const strict = pickMatch({ candidates: pool, history, now: NOW, waitToleranceMs: 0 })!;
+    expect(players(strict)).toEqual(['W1', 'W2', 'W3', 'W4']);
+
+    const pick = pickMatch({ candidates: pool, history, now: NOW })!; // default 60 s
+    const ids = players(pick);
+    expect(ids).toContain('W1');
+    expect(ids.filter((id) => id.startsWith('W')).length).toBeLessThan(4);
+    expect(pick.breakdown.repeatPartners).toBe(0);
+    // Waiters left behind are reported so their sit-out credit pulls them in next.
+    expect(pick.passedOverIds.length).toBeGreaterThan(0);
+    expect(pick.passedOverIds.every((id) => id.startsWith('W'))).toBe(true);
+  });
+
+  it('does not treat waits beyond the tolerance as equal', () => {
+    const pool = [...['W1', 'W2', 'W3', 'W4'].map((id) => c(id, 3.5, 3)), ...['R1', 'R2', 'R3', 'R4'].map((id) => c(id, 3.5, 0))];
+    const history = buildHistory([{ teamA: ['W1', 'W2'], teamB: ['W3', 'W4'] }]);
+    expect(players(pickMatch({ candidates: pool, history, now: NOW }))).toEqual(['W1', 'W2', 'W3', 'W4']);
+  });
+
+  it('prefers players with fewer games when waits are equal (Fair games term)', () => {
+    const pool = [c('A', 3, 5), c('B', 3, 5, { gamesPlayed: 3 }), c('C', 3, 5, { gamesPlayed: 3 }), c('D', 3, 5), c('E', 3, 5), c('F', 3, 5, { gamesPlayed: 3 })];
+    const ids = players(pickMatch({ candidates: pool, now: NOW }));
+    expect(ids.filter((id) => ['A', 'D', 'E'].includes(id)).length).toBe(3);
+  });
+});
+
 describe('determinism', () => {
   it('same input → same output, regardless of candidate order', () => {
     const rng = mulberry32(5);
