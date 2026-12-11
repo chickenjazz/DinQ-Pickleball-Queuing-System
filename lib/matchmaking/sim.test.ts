@@ -51,6 +51,20 @@ describe('acceptance (docs/PLAN.md)', () => {
   const fair20 = runSeeds({ players: 20, courts: 4, durationMin: 120, preset: 'fair' });
   const bal20 = runSeeds({ players: 20, courts: 4, durationMin: 120, preset: 'balanced' });
 
+  // Baseline measured before the foursome fix (commit 6848ac4, same seeds/config):
+  // Fair 20p repeat-partner 64.1%, wait p95 8.02 min, spread mean 1.9 / max 3.
+  it('Fair 20p/4c/2h breaks up returning foursomes (seeds 1–10)', () => {
+    expect(mean(fair20, 'repeatPartnerRate')).toBeLessThan(0.25);
+    expect(mean(fair20, 'waitP95')).toBeLessThanOrEqual(1.15 * 8.02);
+    expect(mean(fair20, 'gamesSpread')).toBeLessThanOrEqual(1.9);
+    expect(Math.max(...fair20.map((m) => m.gamesSpread))).toBeLessThanOrEqual(3);
+    for (const m of fair20) expect(m.maxConsecutiveSitOuts).toBeLessThanOrEqual(1);
+  });
+
+  it('Fair 16p/4c: the same four re-split so nobody partners their last-game partner', () => {
+    for (const m of fair16) expect(m.sameAsLastPartnerRate).toBe(0);
+  });
+
   it('Balanced: average team gap < 0.3 and wait p95 ≤ 1.3× Fair (mean over 10 seeds)', () => {
     expect(mean(bal20, 'avgTeamGap')).toBeLessThan(0.3);
     expect(mean(bal20, 'avgTeamGap')).toBeLessThan(mean(fair20, 'avgTeamGap'));
@@ -72,6 +86,7 @@ describe('acceptance (docs/PLAN.md)', () => {
       spreadMean: mean(ms, 'gamesSpread').toFixed(1),
       spreadMax: Math.max(...ms.map((m) => m.gamesSpread)),
       repeatPartner: (100 * mean(ms, 'repeatPartnerRate')).toFixed(1) + '%',
+      sameAsLast: (100 * mean(ms, 'sameAsLastPartnerRate')).toFixed(1) + '%',
       teamGap: mean(ms, 'avgTeamGap').toFixed(3),
       maxSitOuts: Math.max(...ms.map((m) => m.maxConsecutiveSitOuts)),
     });

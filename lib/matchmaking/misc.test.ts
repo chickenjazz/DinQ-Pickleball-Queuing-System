@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { estimateWaitMinutes } from './eta';
-import { buildHistory, opponentCount, pairKey, partnerCount } from './history';
+import { buildHistory, opponentCount, pairKey, partnerCount, wereLastPartners } from './history';
 import { PRESETS, defaultWindowSize, resolveWeights } from './presets';
 import {
   displayRating,
@@ -72,9 +72,10 @@ describe('rating (Elo-lite)', () => {
 
 describe('presets', () => {
   it('matches ARCHITECTURE §5.3', () => {
-    expect(PRESETS.fair).toEqual({ wait: 10, balance: 1, spread: 0.5, partner: 1, opponent: 0.5, sitout: 3 });
-    expect(PRESETS.balanced).toEqual({ wait: 4, balance: 6, spread: 4, partner: 1, opponent: 0.5, sitout: 3 });
-    expect(PRESETS.social).toEqual({ wait: 4, balance: 1, spread: 1, partner: 6, opponent: 3, sitout: 3 });
+    // Fair partner/opponent/games tuned with the simulator (see presets.ts).
+    expect(PRESETS.fair).toEqual({ wait: 10, balance: 1, spread: 0.5, partner: 3, opponent: 1, sitout: 3, games: 2 });
+    expect(PRESETS.balanced).toEqual({ wait: 4, balance: 6, spread: 4, partner: 1, opponent: 0.5, sitout: 3, games: 0 });
+    expect(PRESETS.social).toEqual({ wait: 4, balance: 1, spread: 1, partner: 6, opponent: 3, sitout: 3, games: 0 });
   });
 
   it('resolveWeights merges custom values and ignores junk', () => {
@@ -103,6 +104,12 @@ describe('history', () => {
     expect(opponentCount(h, 'a', 'd')).toBe(2);
     expect(opponentCount(h, 'e', 'b')).toBe(1);
     expect(opponentCount(h, 'a', 'b')).toBe(0);
+    // Most recent partners only.
+    expect(wereLastPartners(h, 'a', 'b')).toBe(true);
+    expect(wereLastPartners(h, 'd', 'e')).toBe(true);
+    // c has not played since partnering d, so for c it would repeat their last game.
+    expect(wereLastPartners(h, 'c', 'd')).toBe(true);
+    expect(wereLastPartners(h, 'a', 'd')).toBe(false);
   });
 });
 

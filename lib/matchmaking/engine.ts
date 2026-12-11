@@ -1,4 +1,4 @@
-import { opponentCount, pairKey, partnerCount } from './history';
+import { opponentCount, pairKey, partnerCount, wereLastPartners } from './history';
 import { defaultWindowSize, resolveWeights } from './presets';
 import type {
   Candidate,
@@ -13,6 +13,7 @@ import type {
 import { buildUnits } from './units';
 
 const EPS = 1e-9;
+export const DEFAULT_WAIT_TOLERANCE_MS = 60_000;
 
 interface Option {
   units: Unit[];
@@ -38,7 +39,10 @@ export function pickMatch(input: EngineInput): MatchPick | null {
 
   // waitNorm is relative to the pool's longest wait (the head of the queue).
   const maxWait = Math.max(0, input.now - eligible[0].waitSince);
-  const ctx: Ctx = { byId, history: input.history, weights, now: input.now, maxWait };
+  let minGames = Infinity;
+  for (const u of eligible) for (const id of u.memberIds) minGames = Math.min(minGames, byId.get(id)!.gamesPlayed);
+  const effWait = clusterWaits(eligible, input.waitToleranceMs ?? DEFAULT_WAIT_TOLERANCE_MS);
+  const ctx: Ctx = { byId, history: input.history, weights, now: input.now, maxWait, effWait, minGames };
   const n = input.windowSize ?? defaultWindowSize(weights);
 
   // The head of the queue is the anchor. If it cannot complete a legal court
@@ -85,6 +89,39 @@ interface Ctx {
   weights: Weights;
   now: number;
   maxWait: number;
+  /** Unit id → waitSince used by the wait term (after tolerance clustering). */
+  effWait: Map<string, number>;
+  /** Fewest games played among eligible players. */
+  minGames: number;
+}
+
+/**
+ * Waits within `tol` ms of a cluster's earliest member count as that earliest
+ * wait, so e.g. a foursome that left one court together is interchangeable in
+ * the wait term. Clusters start at a unit and never chain past `tol`.
+ */
+function clusterWaits(sorted: Unit[], tol: number): Map<string, number> {
+  const out = new Map<string, number>();
+  let start = -Infinity;
+  for (const u of sorted) {
+    if (u.waitSince - start > tol) start = u.waitSince;
+    out.set(u.id, start);
+  }
+  return out;
+}
+
+/** Splits that keep nobody with their previous game's partner, if any exist. */
+function freshSplits(
+  all: [[PlayerId, PlayerId], [PlayerId, PlayerId]][],
+  locked: [PlayerId, PlayerId][],
+  history: History | undefined,
+): [[PlayerId, PlayerId], [PlayerId, PlayerId]][] {
+  if (!history?.lastPartner) return all;
+  const deliberate = new Set(locked.map(([x, y]) => pairKey(x, y)));
+  const fresh = all.filter((teams) =>
+    teams.every(([x, y]) => deliberate.has(pairKey(x, y)) || !wereLastPartners(history, x, y)),
+  );
+  return fresh.length ? fresh : all;
 }
 
 function fillFrom(eligible: Unit[], anchorIdx: number, n: number, ctx: Ctx): { best: Option | null; window: Unit[] } {
@@ -92,7 +129,7 @@ function fillFrom(eligible: Unit[], anchorIdx: number, n: number, ctx: Ctx): { b
   let best: Option | null = null;
   const window: Unit[] = [];
   if (anchor.kind === 'group') {
-    for (const split of splits(anchor.memberIds, anchor.lockedPairs)) {
+    for (const split of freshSplits(splits(anchor.memberIds, anchor.lockedPairs), anchor.lockedPairs, ctx.history)) {
       best = better(best, evaluate([anchor], split[0], split[1], ctx));
     }
     return { best, window };
@@ -108,7 +145,7 @@ function fillFrom(eligible: Unit[], anchorIdx: number, n: number, ctx: Ctx): { b
     const units = [anchor, ...combo];
     const members = units.flatMap((u) => u.memberIds);
     const locked = units.flatMap((u) => u.lockedPairs);
-    for (const split of splits(members, locked)) {
+    for (const split of freshSplits(splits(members, locked), locked, ctx.history)) {
       best = better(best, evaluate(units, split[0], split[1], ctx));
     }
   }
@@ -145,18 +182,21 @@ function splits(
 }
 
 function evaluate(units: Unit[], teamA: [PlayerId, PlayerId], teamB: [PlayerId, PlayerId], ctx: Ctx): Option {
-  const { byId, history, weights: w, now, maxWait } = ctx;
+  const { byId, history, weights: w, now, maxWait, effWait, minGames } = ctx;
   const rating = (id: PlayerId) => byId.get(id)!.rating;
 
   let waitNorm = 0;
   let totalWait = 0;
   let sitOuts = 0;
+  let extraGames = 0;
   for (const u of units) {
     const waited = Math.max(0, now - u.waitSince);
+    const effWaited = Math.max(0, now - (effWait.get(u.id) ?? u.waitSince));
     for (const id of u.memberIds) {
-      waitNorm += maxWait > 0 ? waited / maxWait : 0;
+      waitNorm += maxWait > 0 ? Math.min(1, effWaited / maxWait) : 0;
       totalWait += waited;
       sitOuts += byId.get(id)!.sitOutsInARow;
+      extraGames += byId.get(id)!.gamesPlayed - minGames;
     }
   }
 
@@ -180,7 +220,8 @@ function evaluate(units: Unit[], teamA: [PlayerId, PlayerId], teamB: [PlayerId, 
     w.spread * spread -
     w.partner * repeatPartners -
     w.opponent * repeatOpponents +
-    w.sitout * sitOuts;
+    w.sitout * sitOuts -
+    w.games * extraGames;
 
   const ids = [...teamA, ...teamB].sort();
   const firstTeam = teamA.includes(ids[0]) ? teamA : teamB;
@@ -191,7 +232,7 @@ function evaluate(units: Unit[], teamA: [PlayerId, PlayerId], teamB: [PlayerId, 
     score,
     totalWait,
     key: `${ids.join(',')}|${firstTeam.join(',')}`,
-    breakdown: { waitNorm, teamGap, spread, repeatPartners, repeatOpponents, sitOuts },
+    breakdown: { waitNorm, teamGap, spread, repeatPartners, repeatOpponents, sitOuts, extraGames },
   };
 }
 
