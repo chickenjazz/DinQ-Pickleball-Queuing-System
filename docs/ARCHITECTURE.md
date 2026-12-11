@@ -185,15 +185,18 @@ type Weights = { wait: number; balance: number; spread: number; partner: number;
 | **Social** | 4 | 1 | 1 | 6 | 3 | 3 | 0 |
 | **Custom** | organizer-set sliders | | | | | | |
 
-These weights were tuned with the simulator (§5.5). Results over seeds 1–10, 2 hours, 4 courts, 20 players:
+These weights were tuned with the simulator (§5.5) at Philippine open-play density: 2-hour sessions with 15-min games, 15% late arrivals, 10% taking one break and 5% leaving early, over seeds 1–10. Wait is shown as median wait ÷ theoretical minimum, where minimum = (players − 4·courts) ÷ (4·courts) × game length. Medians come out below 1.0 because first-game waits and churn shrink the queue.
 
-| Preset | Wait p50 / p95 | Games-played spread (mean / max) | Repeat partners | Same partner as last game | Team rating gap | Max consecutive sit-outs |
-|---|---|---|---|---|---|---|
-| Fair | 1.8 / 8.3 min | 1.6 / 2 | 17% | 0% | 0.39 | 1 |
-| Balanced | 1.7 / 8.9 min | 2.8 / 4 | 17% | 0% | 0.10 | 2 |
-| Social | 1.5 / 9.4 min | 2.6 / 3 | 0.2% | 0% | 0.42 | 2 |
+| Fair | 2 courts | 4 courts | 6 courts |
+|---|---|---|---|
+| 8 players/court: wait ratio · p95 · team gap | 0.91 · 17.8 min · 0.32 | 0.90 · 17.8 min · 0.22 | 0.89 · 17.0 min · 0.19 |
+| 10 players/court | 0.75 · 29.6 min · 0.21 | 0.79 · 27.2 min · 0.21 | 0.83 · 26.7 min · 0.16 |
+| 12 players/court | 0.93 · 33.5 min · 0.23 | 0.87 · 32.1 min · 0.18 | 0.88 · 32.4 min · 0.15 |
 
-Known trade-off: Balanced and Social allow a player to be passed over twice in a row. Revisit this in phase 2 by applying the wait tolerance only to Fair, or by making the sit-out term a hard rule.
+- **Every preset, every scenario:** nobody is passed over more than once in a row, and repeat partners stay at 0–3.5%.
+- **Fair:** games-played spread ≤ 1 in 89 of 90 runs. The one exception (12 per court, 6 courts, seed 10) comes from a late-arrival edge case at the 2-hour cutoff, and is kept as a test to-do.
+- **Balanced:** team gap 0.07–0.10, with wait p95 within 1.00–1.03× Fair.
+- **Social:** repeat partners 0–0.3%, team gap 0.16–0.37.
 
 ### 5.4 Rating: Elo-lite, with Internal or DUPR-mapped mode (phase 3)
 The venue setting `venues.rating_mode` is `internal` (default) or `dupr`. **The engine always runs on the internal Elo-lite number.** The mode only changes how the starting value is entered and how ratings are shown.
