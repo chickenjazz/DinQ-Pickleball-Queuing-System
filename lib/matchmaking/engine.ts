@@ -21,7 +21,8 @@ interface Option {
   teamB: [PlayerId, PlayerId];
   score: number;
   totalWait: number;
-  key: string;
+  /** Lazily built by optionKey(). */
+  key?: string;
   breakdown: ScoreBreakdown;
 }
 
@@ -43,7 +44,9 @@ export function pickMatch(input: EngineInput): MatchPick | null {
   for (const u of eligible) for (const id of u.memberIds) minGames = Math.min(minGames, byId.get(id)!.gamesPlayed);
   const effWait = clusterWaits(eligible, input.waitToleranceMs ?? DEFAULT_WAIT_TOLERANCE_MS);
   const ctx: Ctx = { byId, history: input.history, weights, now: input.now, maxWait, effWait, minGames };
-  const n = input.windowSize ?? defaultWindowSize(weights);
+  const eligiblePlayers = eligible.reduce((s, u) => s + u.memberIds.length, 0);
+  const n = input.windowSize ?? defaultWindowSize(weights, eligiblePlayers, input.freeCourts ?? 1);
+  ctx.strictSitOuts = input.strictSitOuts ?? true;
 
   // The head of the queue is the anchor. If it cannot complete a legal court
   // (e.g. a solo with only a group of 4 behind it), the next unit in queue
@@ -51,8 +54,11 @@ export function pickMatch(input: EngineInput): MatchPick | null {
   let best: Option | null = null;
   let window: Unit[] = [];
   let anchorIdx = 0;
+  let optionsEvaluated = 0;
   for (; anchorIdx < eligible.length && !best; anchorIdx++) {
-    ({ best, window } = fillFrom(eligible, anchorIdx, n, ctx));
+    let options: number;
+    ({ best, window, options } = fillFrom(eligible, anchorIdx, n, ctx));
+    optionsEvaluated += options;
   }
   if (!best) return null;
   anchorIdx--;
@@ -60,9 +66,13 @@ export function pickMatch(input: EngineInput): MatchPick | null {
   const skipped = eligible.slice(0, anchorIdx);
 
   const picked = new Set(best.units.flatMap((u) => u.memberIds));
-  const latestPicked = Math.max(...best.units.map((u) => u.waitSince));
+  const gamesOf = (u: Unit) => unitGames(u, byId);
   const passedOverIds = [...skipped, ...window]
-    .filter((u) => !best!.units.includes(u) && u.waitSince < latestPicked)
+    .filter(
+      (u) =>
+        !best!.units.includes(u) &&
+        best!.units.some((v) => v.waitSince > u.waitSince && gamesOf(v) >= gamesOf(u)),
+    )
     .flatMap((u) => u.memberIds)
     .filter((id) => !picked.has(id))
     .sort();
@@ -80,6 +90,8 @@ export function pickMatch(input: EngineInput): MatchPick | null {
     anchorUnitId: anchor.id,
     breakdown: best.breakdown,
     passedOverIds,
+    windowPlayers: window.reduce((s, u) => s + u.memberIds.length, anchor.memberIds.length),
+    optionsEvaluated,
   };
 }
 
@@ -93,6 +105,8 @@ interface Ctx {
   effWait: Map<string, number>;
   /** Fewest games played among eligible players. */
   minGames: number;
+  /** Hard rule: never pass over someone who was already passed over last time. */
+  strictSitOuts?: boolean;
 }
 
 /**
@@ -110,139 +124,253 @@ function clusterWaits(sorted: Unit[], tol: number): Map<string, number> {
   return out;
 }
 
-/** Splits that keep nobody with their previous game's partner, if any exist. */
-function freshSplits(
-  all: [[PlayerId, PlayerId], [PlayerId, PlayerId]][],
-  locked: [PlayerId, PlayerId][],
-  history: History | undefined,
-): [[PlayerId, PlayerId], [PlayerId, PlayerId]][] {
-  if (!history?.lastPartner) return all;
-  const deliberate = new Set(locked.map(([x, y]) => pairKey(x, y)));
-  const fresh = all.filter((teams) =>
-    teams.every(([x, y]) => deliberate.has(pairKey(x, y)) || !wereLastPartners(history, x, y)),
-  );
-  return fresh.length ? fresh : all;
+/** A unit's games played: its busiest member's count. */
+function unitGames(u: Unit, byId: Map<PlayerId, Candidate>): number {
+  let g = 0;
+  for (const id of u.memberIds) g = Math.max(g, byId.get(id)!.gamesPlayed);
+  return g;
 }
 
-function fillFrom(eligible: Unit[], anchorIdx: number, n: number, ctx: Ctx): { best: Option | null; window: Unit[] } {
+/**
+ * Passed over = left out while someone who waited less AND has played at least
+ * as many games was picked. Being skipped for a player with fewer games is the
+ * games-played fairness term doing its job, not a sit-out.
+ *
+ * Enumerate and score every legal option for one anchor (§5.2 steps 4–6).
+ *
+ * Hot loop: players in anchor + window are indexed 0..P-1 and partner,
+ * opponent, last-partner and locked-pair lookups go through P×P matrices
+ * built once, so scoring an option allocates nothing unless it is a new best.
+ *
+ * Two filters apply before scoring:
+ * - re-split: among one foursome's splits, those where nobody partners their
+ *   previous game's partner are used whenever any exist (deliberate pairs exempt);
+ * - strict sit-outs: an option that would pass over a window player already
+ *   passed over last time (sitOutsInARow ≥ 1) loses to any option that does not.
+ */
+function fillFrom(
+  eligible: Unit[],
+  anchorIdx: number,
+  n: number,
+  ctx: Ctx,
+): { best: Option | null; window: Unit[]; options: number } {
   const anchor = eligible[anchorIdx];
-  let best: Option | null = null;
   const window: Unit[] = [];
-  if (anchor.kind === 'group') {
-    for (const split of freshSplits(splits(anchor.memberIds, anchor.lockedPairs), anchor.lockedPairs, ctx.history)) {
-      best = better(best, evaluate([anchor], split[0], split[1], ctx));
-    }
-    return { best, window };
-  }
-  let players = anchor.memberIds.length;
-  for (const u of eligible.slice(anchorIdx + 1)) {
-    if (u.kind === 'group') continue;
-    if (players + u.memberIds.length > n) break;
-    window.push(u);
-    players += u.memberIds.length;
-  }
-  for (const combo of combos(window, 4 - anchor.memberIds.length)) {
-    const units = [anchor, ...combo];
-    const members = units.flatMap((u) => u.memberIds);
-    const locked = units.flatMap((u) => u.lockedPairs);
-    for (const split of freshSplits(splits(members, locked), locked, ctx.history)) {
-      best = better(best, evaluate(units, split[0], split[1], ctx));
+  if (anchor.kind !== 'group') {
+    let players = anchor.memberIds.length;
+    for (let i = anchorIdx + 1; i < eligible.length; i++) {
+      const u = eligible[i];
+      if (u.kind === 'group') continue;
+      if (players + u.memberIds.length > n) break;
+      window.push(u);
+      players += u.memberIds.length;
     }
   }
-  return { best, window };
-}
-
-function* combos(window: Unit[], need: number, start = 0): Generator<Unit[]> {
-  if (need === 0) {
-    yield [];
-    return;
-  }
-  for (let i = start; i < window.length; i++) {
-    const size = window[i].memberIds.length;
-    if (size > need) continue;
-    for (const rest of combos(window, need - size, i + 1)) yield [window[i], ...rest];
-  }
-}
-
-/** All 2v2 splits of 4 players that keep every locked pair on one team. */
-function splits(
-  members: PlayerId[],
-  locked: [PlayerId, PlayerId][],
-): [[PlayerId, PlayerId], [PlayerId, PlayerId]][] {
-  const out: [[PlayerId, PlayerId], [PlayerId, PlayerId]][] = [];
-  if (members.length !== 4) return out;
-  const [p0, ...rest] = members;
-  for (let i = 0; i < 3; i++) {
-    const a = [p0, rest[i]].sort() as [PlayerId, PlayerId];
-    const b = rest.filter((_, j) => j !== i).sort() as [PlayerId, PlayerId];
-    const ok = locked.every(([x, y]) => (a.includes(x) && a.includes(y)) || (b.includes(x) && b.includes(y)));
-    if (ok) out.push([a, b]);
-  }
-  return out;
-}
-
-function evaluate(units: Unit[], teamA: [PlayerId, PlayerId], teamB: [PlayerId, PlayerId], ctx: Ctx): Option {
+  const pool = [anchor, ...window];
+  const U = pool.length;
   const { byId, history, weights: w, now, maxWait, effWait, minGames } = ctx;
-  const rating = (id: PlayerId) => byId.get(id)!.rating;
 
-  let waitNorm = 0;
-  let totalWait = 0;
-  let sitOuts = 0;
-  let extraGames = 0;
-  for (const u of units) {
+  // Index players.
+  const ids: PlayerId[] = [];
+  const unitMembers: number[][] = pool.map((u) => u.memberIds.map((id) => ids.push(id) - 1));
+  const P = ids.length;
+  const rating = new Float64Array(P);
+  for (let i = 0; i < P; i++) rating[i] = byId.get(ids[i])!.rating;
+  const partnerM = new Float64Array(P * P);
+  const oppM = new Float64Array(P * P);
+  const lastM = new Uint8Array(P * P);
+  const lockM = new Uint8Array(P * P);
+  if (history) {
+    for (let i = 0; i < P; i++) {
+      for (let j = i + 1; j < P; j++) {
+        const pc = partnerCount(history, ids[i], ids[j]);
+        const oc = opponentCount(history, ids[i], ids[j]);
+        partnerM[i * P + j] = partnerM[j * P + i] = pc;
+        oppM[i * P + j] = oppM[j * P + i] = oc;
+        if (history.lastPartner && wereLastPartners(history, ids[i], ids[j])) lastM[i * P + j] = lastM[j * P + i] = 1;
+      }
+    }
+  }
+  const index = new Map(ids.map((id, i) => [id, i]));
+  for (const u of pool) {
+    for (const [x, y] of u.lockedPairs) {
+      const i = index.get(x)!;
+      const j = index.get(y)!;
+      lockM[i * P + j] = lockM[j * P + i] = 1;
+    }
+  }
+
+  // Per-unit score inputs.
+  const uBase = new Float64Array(U); // wait + sit-out − games terms
+  const uWait = new Float64Array(U);
+  const uSince = new Float64Array(U);
+  const uOwed = new Uint8Array(U);
+  const uSize = new Uint8Array(U);
+  const uGames = new Float64Array(U);
+  const uWaitNorm = new Float64Array(U);
+  const uSit = new Float64Array(U);
+  const uExtra = new Float64Array(U);
+  pool.forEach((u, k) => {
     const waited = Math.max(0, now - u.waitSince);
     const effWaited = Math.max(0, now - (effWait.get(u.id) ?? u.waitSince));
+    const norm = maxWait > 0 ? Math.min(1, effWaited / maxWait) : 0;
+    let sit = 0;
+    let extra = 0;
+    let owed = false;
     for (const id of u.memberIds) {
-      waitNorm += maxWait > 0 ? Math.min(1, effWaited / maxWait) : 0;
-      totalWait += waited;
-      sitOuts += byId.get(id)!.sitOutsInARow;
-      extraGames += byId.get(id)!.gamesPlayed - minGames;
+      const c = byId.get(id)!;
+      sit += c.sitOutsInARow;
+      extra += c.gamesPlayed - minGames;
+      if (c.sitOutsInARow >= 1) owed = true;
     }
-  }
+    uWaitNorm[k] = norm * u.memberIds.length;
+    uSit[k] = sit;
+    uExtra[k] = extra;
+    uBase[k] = w.wait * uWaitNorm[k] + w.sitout * sit - w.games * extra;
+    uWait[k] = waited * u.memberIds.length;
+    uSince[k] = u.waitSince;
+    uOwed[k] = k > 0 && ctx.strictSitOuts && owed ? 1 : 0;
+    uSize[k] = u.memberIds.length;
+    uGames[k] = unitGames(u, byId);
+  });
 
-  const avgA = (rating(teamA[0]) + rating(teamA[1])) / 2;
-  const avgB = (rating(teamB[0]) + rating(teamB[1])) / 2;
-  const all = [...teamA, ...teamB].map(rating);
-  const teamGap = Math.abs(avgA - avgB);
-  const spread = Math.max(...all) - Math.min(...all);
+  let best: Option | null = null;
+  let bestLegal: Option | null = null;
+  let options = 0;
+  const chosen: number[] = [0];
+  const m = [0, 0, 0, 0];
+  // Candidate splits of one foursome: [a0, a1, b0, b1] as member positions.
+  const SPLITS = [
+    [0, 1, 2, 3],
+    [0, 2, 1, 3],
+    [0, 3, 1, 2],
+  ];
+  const valid: number[] = [];
 
-  const deliberate = new Set(units.flatMap((u) => u.lockedPairs).map(([x, y]) => pairKey(x, y)));
-  let repeatPartners = 0;
-  for (const [x, y] of [teamA, teamB]) {
-    if (!deliberate.has(pairKey(x, y))) repeatPartners += partnerCount(history, x, y);
-  }
-  let repeatOpponents = 0;
-  for (const a of teamA) for (const b of teamB) repeatOpponents += opponentCount(history, a, b);
-
-  const score =
-    w.wait * waitNorm -
-    w.balance * teamGap -
-    w.spread * spread -
-    w.partner * repeatPartners -
-    w.opponent * repeatOpponents +
-    w.sitout * sitOuts -
-    w.games * extraGames;
-
-  const ids = [...teamA, ...teamB].sort();
-  const firstTeam = teamA.includes(ids[0]) ? teamA : teamB;
-  return {
-    units,
-    teamA,
-    teamB,
-    score,
-    totalWait,
-    key: `${ids.join(',')}|${firstTeam.join(',')}`,
-    breakdown: { waitNorm, teamGap, spread, repeatPartners, repeatOpponents, sitOuts, extraGames },
+  const consider = (
+    slot: Option | null,
+    score: number,
+    totalWait: number,
+    make: () => Option,
+  ): Option | null => {
+    if (slot) {
+      if (score < slot.score - EPS) return slot;
+      if (score <= slot.score + EPS) {
+        if (totalWait < slot.totalWait) return slot;
+        if (totalWait === slot.totalWait) {
+          const o = make();
+          return optionKey(o) < optionKey(slot) ? o : slot;
+        }
+      }
+    }
+    return make();
   };
+
+  const scoreFoursome = () => {
+    let k = 0;
+    let base = 0;
+    let totalWait = 0;
+    let latest = -Infinity;
+    for (const u of chosen) {
+      base += uBase[u];
+      totalWait += uWait[u];
+      if (uSince[u] > latest) latest = uSince[u];
+      for (const i of unitMembers[u]) m[k++] = i;
+    }
+    let legal = true;
+    for (let u = 1; u < U && legal; u++) {
+      if (!uOwed[u] || uSince[u] >= latest || chosen.includes(u)) continue;
+      for (const v of chosen) {
+        if (uSince[v] > uSince[u] && uGames[v] >= uGames[u]) {
+          legal = false;
+          break;
+        }
+      }
+    }
+    const r0 = rating[m[0]];
+    const r1 = rating[m[1]];
+    const r2 = rating[m[2]];
+    const r3 = rating[m[3]];
+    const spread = Math.max(r0, r1, r2, r3) - Math.min(r0, r1, r2, r3);
+
+    // Legal splits (locked pairs together), preferring fresh ones.
+    valid.length = 0;
+    let anyFresh = false;
+    for (let s = 0; s < 3; s++) {
+      const [a0, a1, b0, b1] = SPLITS[s].map((x) => m[x]);
+      if (
+        lockM[a0 * P + b0] || lockM[a0 * P + b1] || lockM[a1 * P + b0] || lockM[a1 * P + b1]
+      ) continue;
+      const fresh =
+        !(lastM[a0 * P + a1] && !lockM[a0 * P + a1]) && !(lastM[b0 * P + b1] && !lockM[b0 * P + b1]);
+      if (fresh && !anyFresh) {
+        anyFresh = true;
+        valid.length = 0;
+      }
+      if (fresh || !anyFresh) valid.push(s);
+    }
+
+    for (const s of valid) {
+      const [a0, a1, b0, b1] = SPLITS[s].map((x) => m[x]);
+      const teamGap = Math.abs((rating[a0] + rating[a1]) / 2 - (rating[b0] + rating[b1]) / 2);
+      const repeatPartners =
+        (lockM[a0 * P + a1] ? 0 : partnerM[a0 * P + a1]) + (lockM[b0 * P + b1] ? 0 : partnerM[b0 * P + b1]);
+      const repeatOpponents = oppM[a0 * P + b0] + oppM[a0 * P + b1] + oppM[a1 * P + b0] + oppM[a1 * P + b1];
+      const score =
+        base -
+        w.balance * teamGap -
+        w.spread * spread -
+        w.partner * repeatPartners -
+        w.opponent * repeatOpponents;
+      options++;
+      const make = (): Option => {
+        let waitNorm = 0;
+        let sitOuts = 0;
+        let extraGames = 0;
+        for (const u of chosen) {
+          waitNorm += uWaitNorm[u];
+          sitOuts += uSit[u];
+          extraGames += uExtra[u];
+        }
+        return {
+          units: chosen.map((u) => pool[u]),
+          teamA: [ids[a0], ids[a1]].sort() as [PlayerId, PlayerId],
+          teamB: [ids[b0], ids[b1]].sort() as [PlayerId, PlayerId],
+          score,
+          totalWait,
+          breakdown: { waitNorm, teamGap, spread, repeatPartners, repeatOpponents, sitOuts, extraGames },
+        };
+      };
+      best = consider(best, score, totalWait, make);
+      if (legal) bestLegal = consider(bestLegal, score, totalWait, make);
+    }
+  };
+
+  const recurse = (start: number, need: number) => {
+    if (need === 0) {
+      scoreFoursome();
+      return;
+    }
+    for (let u = start; u < U; u++) {
+      if (uSize[u] > need) continue;
+      chosen.push(u);
+      recurse(u + 1, need - uSize[u]);
+      chosen.pop();
+    }
+  };
+  if (anchor.memberIds.length <= 4) recurse(1, 4 - anchor.memberIds.length);
+
+  return { best: bestLegal ?? best, window, options };
 }
 
-/** Higher score, then higher total wait, then smallest sorted player-id string. */
-function better(cur: Option | null, next: Option): Option {
-  if (!cur) return next;
-  if (next.score > cur.score + EPS) return next;
-  if (next.score < cur.score - EPS) return cur;
-  if (next.totalWait !== cur.totalWait) return next.totalWait > cur.totalWait ? next : cur;
-  return next.key < cur.key ? next : cur;
+/** Deterministic final tie-break key: sorted player ids, then the team holding the smallest id. */
+function optionKey(o: Option): string {
+  if (o.key === undefined) {
+    const ids = [...o.teamA, ...o.teamB].sort();
+    const firstTeam = o.teamA.includes(ids[0]) ? o.teamA : o.teamB;
+    o.key = `${ids.join(',')}|${firstTeam.join(',')}`;
+  }
+  return o.key;
 }
 
 function label(ctx: Ctx, id: PlayerId): string {

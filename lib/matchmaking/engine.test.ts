@@ -326,6 +326,97 @@ describe('breaking up returning foursomes', () => {
   });
 });
 
+describe('never passed over twice in a row', () => {
+  it('someone passed over last fill is picked before anyone who waited less (all presets)', () => {
+    // O (3.0) waited longer than the 4.5s but was passed over last time; Balanced
+    // would otherwise keep building an all-4.5 court around A.
+    const pool = [c('A', 4.5, 20), c('O', 2.0, 19, { sitOutsInARow: 1 }), c('C', 4.5, 18), c('D', 4.5, 17), c('E', 4.5, 16)];
+    for (const preset of ['fair', 'balanced', 'social'] as const) {
+      expect(players(pickMatch({ candidates: pool, preset, now: NOW }))).toContain('O');
+    }
+    // With the rule off, Balanced leaves O out again.
+    expect(players(pickMatch({ candidates: pool, preset: 'balanced', now: NOW, strictSitOuts: false }))).not.toContain('O');
+  });
+
+  it('being skipped for someone with fewer games does not count as passed over', () => {
+    // B has 3 games, D–E none; Fair's games term prefers D/E over B despite B's slightly longer wait.
+    const pool = [c('A', 3, 20), c('B', 3, 10, { gamesPlayed: 3 }), c('C', 3, 9.5), c('D', 3, 9.5), c('E', 3, 9.5)];
+    const pick = pickMatch({ candidates: pool, now: NOW })!;
+    expect(players(pick)).toEqual(['A', 'C', 'D', 'E']);
+    expect(pick.passedOverIds).toEqual([]);
+    // Equal games: B is genuinely passed over.
+    const even = pool.map((p) => ({ ...p, gamesPlayed: 0, rating: p.playerId === 'B' ? 5 : 3 }));
+    const pick2 = pickMatch({ candidates: even, preset: 'balanced', now: NOW })!;
+    expect(players(pick2)).not.toContain('B');
+    expect(pick2.passedOverIds).toEqual(['B']);
+  });
+
+  it('falls back to the best option when every court would pass someone over again', () => {
+    // Solo anchor A needs 3 more: two owed pairs P and R can't both fit, and
+    // whichever is left out waited longer than the solo that fills the 4th slot.
+    const pool = [
+      c('A', 3, 30),
+      c('P1', 3, 20, { pairId: 'P', sitOutsInARow: 1 }),
+      c('P2', 3, 20, { pairId: 'P', sitOutsInARow: 1 }),
+      c('R1', 3, 19, { pairId: 'R', sitOutsInARow: 1 }),
+      c('R2', 3, 19, { pairId: 'R', sitOutsInARow: 1 }),
+      c('S1', 3, 5),
+    ];
+    const pick = pickMatch({ candidates: pool, now: NOW })!;
+    expect(players(pick)).toEqual(['A', 'P1', 'P2', 'S1']); // longest-waiting pair wins
+    expect(pick.passedOverIds).toEqual(['R1', 'R2']);
+  });
+});
+
+describe('window and bounds (dense open play)', () => {
+  function densePool(n: number, seed: number): Candidate[] {
+    const rng = mulberry32(seed);
+    return Array.from({ length: n }, (_, i) =>
+      c(`p${String(i).padStart(2, '0')}`, 2 + Math.round(rng() * 6) / 2, Math.floor(rng() * 40), {
+        gamesPlayed: Math.floor(rng() * 4),
+        sitOutsInARow: rng() < 0.1 ? 1 : 0,
+      }),
+    );
+  }
+
+  it('uses the 20-player cap on a 50-player pool and stays under 5k options and 5 ms', () => {
+    const pool = densePool(50, 3);
+    const ids = pool.map((p) => p.playerId);
+    const rng = mulberry32(4);
+    const history = buildHistory(
+      Array.from({ length: 80 }, () => {
+        const s = ids.slice().sort(() => rng() - 0.5);
+        return { teamA: [s[0], s[1]] as [string, string], teamB: [s[2], s[3]] as [string, string] };
+      }),
+    );
+    for (const preset of ['fair', 'balanced', 'social'] as const) {
+      const input: EngineInput = { candidates: pool, history, preset, now: NOW, freeCourts: 1 };
+      const pick = pickMatch(input)!;
+      expect(pick.windowPlayers).toBe(20);
+      expect(pick.optionsEvaluated).toBeLessThan(5000);
+      for (let i = 0; i < 5; i++) pickMatch(input); // warm up
+      const times: number[] = [];
+      for (let i = 0; i < 31; i++) {
+        const t = performance.now();
+        pickMatch(input);
+        times.push(performance.now() - t);
+      }
+      times.sort((a, b) => a - b);
+      expect(times[15]).toBeLessThan(5); // median
+    }
+  });
+
+  it('sizes the window from eligible players ÷ free courts', () => {
+    const pool = densePool(14, 9);
+    // 2 × 14 ÷ 2 = 14 players.
+    expect(pickMatch({ candidates: pool, now: NOW, freeCourts: 2 })!.windowPlayers).toBe(14);
+    // 2 × 14 ÷ 1 = 28 → 14 available.
+    expect(pickMatch({ candidates: pool, now: NOW, freeCourts: 1 })!.windowPlayers).toBe(14);
+    expect(pickMatch({ candidates: densePool(40, 9), now: NOW, freeCourts: 4 })!.windowPlayers).toBe(20);
+    expect(pickMatch({ candidates: densePool(40, 9), now: NOW, windowSize: 8 })!.windowPlayers).toBe(8);
+  });
+});
+
 describe('determinism', () => {
   it('same input → same output, regardless of candidate order', () => {
     const rng = mulberry32(5);
