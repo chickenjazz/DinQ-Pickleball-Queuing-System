@@ -51,6 +51,8 @@ export interface RawEngineData {
   /** This session's completed matches, oldest first. */
   completedMatches: { teamA: string[]; teamB: string[] }[];
   now: number;
+  /** Courts free right now, including the one being filled (sizes the engine window). */
+  freeCourts?: number;
 }
 
 const WEIGHT_KEYS: (keyof Weights)[] = ["wait", "balance", "spread", "partner", "opponent", "sitout", "games"];
@@ -123,6 +125,7 @@ export function mapEngineInput(raw: RawEngineData): EngineInput {
     weights: parseWeights(raw.weights),
     now: raw.now,
     courtTag: raw.courtTag,
+    freeCourts: raw.freeCourts,
   };
 }
 
@@ -228,12 +231,16 @@ export async function loadEngineData(
   return { raw, sessionStatus: session.status, venueId: session.venue_id };
 }
 
-/** loadEngineData + mapEngineInput. */
+/**
+ * loadEngineData + mapEngineInput. `freeCourts` is how many courts are free right
+ * now including this one (the engine sizes its window by it); at least 1.
+ */
 export async function loadEngineInput(
   sessionId: string,
   courtId: string,
   admin: Admin = createAdminClient(),
+  freeCourts = 1,
 ): Promise<EngineLoad> {
   const { raw, sessionStatus, venueId } = await loadEngineData(sessionId, courtId, admin);
-  return { input: mapEngineInput(raw), sessionStatus, venueId };
+  return { input: mapEngineInput({ ...raw, freeCourts: Math.max(1, freeCourts) }), sessionStatus, venueId };
 }

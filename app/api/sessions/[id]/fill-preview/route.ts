@@ -3,7 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { pickMatch } from "@/lib/matchmaking";
 import { authorizeSession } from "@/lib/server/auth";
 import { loadEngineInput } from "@/lib/server/engine-io";
+import { countFreeCourts } from "@/lib/server/fill";
 import { errorResponse, isUuid, jsonError } from "@/lib/server/http";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * GET /api/sessions/[id]/fill-preview?courtId=  (staff only)
@@ -18,7 +20,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/sessions
   if (!isUuid(courtId)) return jsonError(400, "courtId query parameter is required");
 
   try {
-    const { input } = await loadEngineInput(id, courtId);
+    const admin = createAdminClient();
+    const { input } = await loadEngineInput(id, courtId, admin, await countFreeCourts(id, courtId, admin));
     const pick = pickMatch(input);
     if (!pick) return NextResponse.json({ pick: null });
     const byId = new Map(input.candidates.map((c) => [c.playerId, c]));

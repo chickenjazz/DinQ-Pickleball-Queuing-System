@@ -51,9 +51,11 @@ export async function fillCourt(
   sessionId: string,
   courtId: string,
   admin: Admin = createAdminClient(),
+  freeCourts?: number,
 ): Promise<FillOutcome> {
+  const free = freeCourts ?? (await countFreeCourts(sessionId, courtId, admin));
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { input, sessionStatus } = await loadEngineInput(sessionId, courtId, admin);
+    const { input, sessionStatus } = await loadEngineInput(sessionId, courtId, admin, free);
     if (sessionStatus !== "live") return { ok: false, courtId, reason: `session is ${sessionStatus}` };
 
     const pick = pickMatch(input);
@@ -119,6 +121,12 @@ export async function listFreeCourts(sessionId: string, admin: Admin = createAdm
   return (courts.data ?? []).map((c) => c.id).filter((id) => !busyIds.has(id) && (!allowed || allowed.has(id)));
 }
 
+/** Free courts of the session, counting `courtId` itself (at least 1): the engine's window input. */
+export async function countFreeCourts(sessionId: string, courtId: string, admin: Admin = createAdminClient()) {
+  const free = await listFreeCourts(sessionId, admin);
+  return Math.max(1, free.length + (free.includes(courtId) ? 0 : 1));
+}
+
 /** Fill every free court of a live session, in court order. */
 export async function fillFreeCourts(sessionId: string, admin: Admin = createAdminClient()): Promise<FillSummary> {
   const summary: FillSummary = { filled: [], skipped: [] };
@@ -131,8 +139,9 @@ export async function fillFreeCourts(sessionId: string, admin: Admin = createAdm
     summary.skipped = courts.map((courtId) => ({ courtId, reason: `session is ${session.status}` }));
     return summary;
   }
-  for (const courtId of courts) {
-    const r = await fillCourt(sessionId, courtId, admin);
+  for (const [i, courtId] of courts.entries()) {
+    // This court and the ones after it are free while it is being filled.
+    const r = await fillCourt(sessionId, courtId, admin, courts.length - i);
     if (r.ok) {
       summary.filled.push({
         courtId: r.courtId,

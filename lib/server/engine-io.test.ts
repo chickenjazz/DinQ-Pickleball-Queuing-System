@@ -114,6 +114,11 @@ describe("mapEngineInput", () => {
     expect(input.stacks).toEqual([{ id: "s1", kind: "pair", memberIds: ["p1", "p2"] }]);
   });
 
+  it("passes freeCourts through so the engine sizes its window by it", () => {
+    expect(mapEngineInput(raw()).freeCourts).toBeUndefined();
+    expect(mapEngineInput(raw({ freeCourts: 3 })).freeCourts).toBe(3);
+  });
+
   it("produces input the engine can fill from (anchor = longest wait)", () => {
     const pick = pickMatch(mapEngineInput(raw()));
     expect(pick).not.toBeNull();

@@ -163,6 +163,48 @@ describe.skipIf(!enabled)("fill integration (local Supabase)", () => {
     }
   });
 
+  it("retries after a real 'not ready' conflict on the first assign_court", async () => {
+    const db = admin();
+    const s = await seedSession(db, "forced-race", 1, 6);
+    // Wrap the client: just before the FIRST assign_court, another court "takes"
+    // the first picked player (they go on break), so the real RPC refuses with
+    // "not ready" and fillCourt must reload and retry.
+    const calls: { player_id: string }[][] = [];
+    let stolen: string | null = null;
+    const wrapped = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop !== "rpc") return Reflect.get(target, prop, receiver);
+        return async (fn: string, args: { picks: { player_id: string }[] }) => {
+          if (fn === "assign_court") {
+            calls.push(args.picks);
+            if (calls.length === 1) {
+              stolen = args.picks[0].player_id;
+              await ok(
+                target
+                  .from("session_players")
+                  .update({ status: "break", break_started_at: new Date().toISOString() })
+                  .eq("session_id", s.sessionId)
+                  .eq("player_id", stolen)
+                  .select("id"),
+              );
+            }
+          }
+          return (target.rpc as unknown as (f: string, a: unknown) => PromiseLike<unknown>).call(target, fn, args);
+        };
+      },
+    }) as SupabaseClient<Database>;
+
+    const r = await fillCourt(s.sessionId, s.courtIds[0], wrapped);
+
+    expect(calls).toHaveLength(2);
+    expect(r.ok).toBe(true);
+    const matches = await activeAssignments(db, s.sessionId);
+    expect(matches).toHaveLength(1);
+    const ids = matches[0].match_players.map((mp) => mp.player_id);
+    expect(ids).toHaveLength(4);
+    expect(ids).not.toContain(stolen);
+  });
+
   it("skips when the session is not live and when too few players are ready", async () => {
     const db = admin();
     const s = await seedSession(db, "few", 1, 3);

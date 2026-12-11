@@ -54,7 +54,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@/lib/server/fill", () => ({ fillCourt, fillFreeCourts }));
+vi.mock("@/lib/server/fill", () => ({ fillCourt, fillFreeCourts, countFreeCourts: async () => 1 }));
 
 vi.mock("@/lib/server/engine-io", async (orig) => ({
   ...(await orig<typeof import("./engine-io")>()),
