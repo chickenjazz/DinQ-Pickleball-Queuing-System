@@ -160,10 +160,14 @@ type Weights = { wait: number; balance: number; spread: number; partner: number;
           − Wp · Σ partners(pair on same team)           // partner variety
           − Wo · Σ opponents(pair across teams)          // opponent variety
           + Wc · Σ sitOutsInARow(p)                      // pull in passed-over players
+          − Wg · Σ (gamesPlayed(p) − min gamesPlayed in pool)   // even out games played
    ```
-   `waitNorm` = minutes waited divided by the pool's max wait, which keeps it in the range 0–1.
+   - `waitNorm` = minutes waited divided by the pool's max wait, which keeps it in the range 0–1.
+   - **Wait tolerance:** waits within `waitToleranceMs` of each other (default 60 s) count as equal *in the wait term only*. Players who finished the same game share a `waitSince`, so without this the engine would keep re-picking the same foursome. The anchor still follows strict queue order.
+6a. **Last-partner re-split:** among splits of the same four players, a split where nobody partners the person they partnered in their last game is always preferred, when one exists. Deliberate pairs (stacks of 2) are exempt. This matters most when the only possible court is the same four who just finished, as with 16 players on 4 courts.
 7. **Pick** the highest score. Ties go to the higher total wait, then to the lowest player-id hash, so the result is deterministic.
-8. **Side effects (caller):** increment `sitOutsInARow` for every ready player in the window who was not picked. Reset it to 0 for the players who were picked.
+   - If the head unit can't complete a legal court (for example a solo followed only by a group), the next unit in queue order anchors instead. `null` is returned only when no legal court exists.
+8. **Side effects (caller):** increment `sitOutsInARow` for players in the window who were **passed over**, meaning they had waited longer than someone who was picked (the engine returns them as `MatchPick.passedOverIds`). Reset it to 0 for the players who were picked.
    - A pair's members are skipped by the partner-repeat penalty (their partnership is chosen on purpose), but their opponents are still counted.
    - When a **group's** match completes, the group is marked `completed` and its members become solo players again, with `waitSince = ended_at`.
    - When a **pair's** match completes, both members get `waitSince = ended_at`, so they share the same turn again, and the pair stays active.
@@ -173,14 +177,22 @@ type Weights = { wait: number; balance: number; spread: number; partner: number;
 **Fewer than 4 ready players:** leave the court empty and show "Waiting for players". The organizer can force-fill with 2 (singles) later.
 
 ### 5.3 Presets
-| Preset | wait | balance | spread | partner | opponent | sitout |
-|---|---|---|---|---|---|---|
-| **Fair** (default) | 10 | 1 | 0.5 | 1 | 0.5 | 3 |
-| **Balanced** | 4 | 6 | 4 | 1 | 0.5 | 3 |
-| **Social** | 4 | 1 | 1 | 6 | 3 | 3 |
-| **Custom** | organizer-set sliders | | | | | |
+| Preset | wait | balance | spread | partner | opponent | sitout | games |
+|---|---|---|---|---|---|---|---|
+| **Fair** (default) | 10 | 1 | 0.5 | 3 | 1 | 3 | 2 |
+| **Balanced** | 4 | 6 | 4 | 1 | 0.5 | 3 | 0 |
+| **Social** | 4 | 1 | 1 | 6 | 3 | 3 | 0 |
+| **Custom** | organizer-set sliders | | | | | | |
 
-These weights are starting values. Tune them with the simulator (§5.5).
+These weights were tuned with the simulator (§5.5). Results over seeds 1–10, 2 hours, 4 courts, 20 players:
+
+| Preset | Wait p50 / p95 | Games-played spread (mean / max) | Repeat partners | Same partner as last game | Team rating gap | Max consecutive sit-outs |
+|---|---|---|---|---|---|---|
+| Fair | 1.8 / 8.3 min | 1.6 / 2 | 17% | 0% | 0.39 | 1 |
+| Balanced | 1.7 / 8.9 min | 2.8 / 4 | 17% | 0% | 0.10 | 2 |
+| Social | 1.5 / 9.4 min | 2.6 / 3 | 0.2% | 0% | 0.42 | 2 |
+
+Known trade-off: Balanced and Social allow a player to be passed over twice in a row. Revisit this in phase 2 by applying the wait tolerance only to Fair, or by making the sit-out term a hard rule.
 
 ### 5.4 Rating: Elo-lite, with Internal or DUPR-mapped mode (phase 3)
 The venue setting `venues.rating_mode` is `internal` (default) or `dupr`. **The engine always runs on the internal Elo-lite number.** The mode only changes how the starting value is entered and how ratings are shown.
