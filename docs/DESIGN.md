@@ -9,6 +9,14 @@
 4. **Calm by default.** The queue view is quiet while you wait. Motion is reserved for state changes.
 5. **The organizer is in control.** Automation is visible and reversible: every auto action can be undone.
 
+### 1.1 Designing for long queues (8–12 players per court)
+Philippine open play puts 8–12 players on each court, so most people are waiting most of the time, and a venue can have 30–50 people in the queue.
+- **Player queue view:** show the ETA both as **games** ("~2 games") and as minutes. Games stay accurate even when game length varies. The position number stays the hero.
+- **"Up next":** show the next **3–4 foursomes**, not one. People want to know whether they're in the next wave.
+- **Organizer queue list:** compact rows (about 40px), sticky search, and an on-break section that's collapsed by default. It has to stay usable with 50 rows on a tablet.
+- **TV:** "Up next" lists 3 foursomes plus "N waiting". Courts stay the largest element.
+- **Court call:** with long waits, people wander off, so the call must be impossible to miss (DESIGN §3.3). Web push (phase 4) matters more here than at low-density venues.
+
 ## 2. Visual language
 
 | Token | Value | Use |
@@ -75,6 +83,7 @@
 │ 2  Eli·Fay  vs Gus·Hal 3m│
 │ 3  ...                   │
 │                          │
+│ Next game for you: ~2    │
 │ Up next: Ivy, Jo, Kai,…  │
 │ Games today: 2           │
 └──────────────────────────┘

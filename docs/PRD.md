@@ -215,7 +215,7 @@ Open play mixes skill levels on purpose, so a plain "most wins" ranking would fa
 | Metric | Target (MVP) |
 |---|---|
 | Median scan-to-queued time | < 30 s |
-| Median wait between games | ≤ 1.5 × average game length |
+| Median wait between games | ≤ 1.2 × the theoretical minimum, `(players − 4·courts) ÷ (4·courts) × average game length`. For example, 10 players per court gives a minimum of about 1.5 games (~22 min at 15-min games). |
 | Games-played spread (max − min, among players present for the full session) | ≤ 1 |
 | Court idle time between games | < 60 s median |
 | Join completion rate (scan → queued) | > 90% |
@@ -223,6 +223,7 @@ Open play mixes skill levels on purpose, so a plain "most wins" ranking would fa
 
 ## 10. Assumptions and constraints
 - Doubles only (4 per court) for the MVP. Singles courts are a later option.
+- **Crowd density (Philippines):** one court typically has **8–12 players**, so 4–8 people are waiting for every court in play. A venue with 4 courts may have 32–48 players. Most players are waiting at any moment, so the queue view, ETA, court-call alert and fairness rules matter more than anything else. Every simulator scenario and acceptance target uses 8, 10 and 12 players per court.
 - Venue Wi-Fi or cellular can be patchy, so the app must tolerate reconnects.
 - In Internal mode, self-ratings use the familiar 2.0–5.0 scale with descriptions to help players self-assess. In DUPR-mapped mode, players enter their DUPR rating.
 - No player fees or billing are tracked in-app for now. Entry fees are handled outside Dinq.

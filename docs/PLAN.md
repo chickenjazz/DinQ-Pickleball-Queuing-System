@@ -45,7 +45,7 @@
 - [ ] Audit log writes.
 
 **Acceptance**
-- 16 simulated players on 4 courts for a 2-hour session: the games-played spread is ≤ 1 and no player sits out twice in a row.
+- Simulated 2-hour sessions at **8, 10 and 12 players per court** on 2, 4 and 6 courts (Fair preset): the games-played spread is ≤ 1 for players present the whole session, nobody is passed over twice in a row, and median wait is ≤ 1.2× the theoretical minimum (see PRD §9).
 - Two simultaneous "Fill" clicks never double-book a player (concurrency test).
 - Refreshing or reopening a phone returns the same player and queue spot.
 - A walk-in added by the organizer can be called, checked in and scored with no phone. Claiming with their code keeps their queue spot and games played.
@@ -68,7 +68,7 @@
 - [ ] Console "Fill preview" with an explanation and Shuffle.
 
 **Acceptance**
-- With the Balanced preset, the average team-rating gap is under 0.3 in simulation, and wait p95 is no more than 1.3× that of Fair.
+- With the Balanced preset at 10 players per court, the average team-rating gap is under 0.3 in simulation, and wait p95 is no more than 1.3× that of Fair.
 - With the Social preset, the repeat-partner rate is under 10% over a 2-hour session with 20 players.
 - An approved stack is never placed ahead of its latest member's turn, so no solo player is ever passed over because of a stack.
 - A stack of 4 dissolves after exactly one game. Cancelling a stack restores each member's original place.

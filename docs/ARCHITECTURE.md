@@ -146,7 +146,7 @@ type Weights = { wait: number; balance: number; spread: number; partner: number;
 3. **Anchor.** `anchor = units[0]`, the longest-waiting unit. **It is always included.** This is the fairness guarantee.
    - If the anchor is a **group**, it takes the court outright. The engine only chooses the team split, using the balance and variety terms.
    - If the anchor is a **pair** or **solo**, continue.
-4. **Candidate window.** Take `W = units.slice(1)`, excluding groups, until the window holds N players (12 by default, 16 when skill weights are high).
+4. **Candidate window.** Take `W = units.slice(1)`, excluding groups, until the window holds N players. The default is `max(12, 2 × eligible players ÷ free courts)`, capped at 20, and widened by 4 when skill weights are high. Philippine open play runs 8–12 players per court, so the window has to look deep enough into a long queue to find balanced, varied foursomes. Enumeration is still under 5k options.
 5. **Enumerate.** Fill the remaining slots (3 if the anchor is solo, 2 if it's a pair) with every combination of units from W whose sizes add up exactly. Then evaluate every team split that **keeps each pair on the same team**:
    - Solo anchor: choose 3 solos, or 1 pair + 1 solo. Up to 3 splits.
    - Pair anchor: choose 2 solos, or 1 pair. With 2 solos there is 1 split; with a pair it is pair vs pair.
