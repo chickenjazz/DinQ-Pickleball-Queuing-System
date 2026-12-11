@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { WatchBoard, WatchSkeleton } from "@/components/board/watch-board";
 
 export const metadata: Metadata = { title: "Watch" };
 
-export default function WatchPage() {
+/** Phone-sized live board (DESIGN §3.2a). Public; `?t=<token>` enables the join footer. */
+export default function WatchPage({ params, searchParams }: PageProps<"/watch/[sessionId]">) {
   return (
-    <PlaceholderPage
-      title="Live board"
-      phase={1}
-      description="Read-only view of the courts, the queue and who's up next. No joining needed."
-    />
+    <Suspense fallback={<WatchSkeleton />}>
+      <WatchBoard params={params} searchParams={searchParams} />
+    </Suspense>
   );
 }

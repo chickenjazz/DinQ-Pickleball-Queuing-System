@@ -1,16 +1,15 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { DisplayBoard, DisplaySkeleton } from "@/components/board/display-board";
 
 export const metadata: Metadata = { title: "Court display" };
 
-export default function DisplayPage() {
+/** Courtside TV board (DESIGN §5). Public, read-only; the join QR needs a staff login. */
+export default function DisplayPage({ params }: PageProps<"/display/[sessionId]">) {
   return (
-    <PlaceholderPage
-      title="Court display"
-      phase={1}
-      description="Courtside TV board: who's playing, who's up next, and the rotating join QR."
-      forceDark
-    />
+    <Suspense fallback={<DisplaySkeleton />}>
+      <DisplayBoard params={params} />
+    </Suspense>
   );
 }
