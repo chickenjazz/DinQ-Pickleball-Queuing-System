@@ -1,0 +1,178 @@
+/**
+ * Integration: real engine + real assign_court against the local Supabase stack.
+ * Skipped unless SUPABASE_DB_URL is set. Reads the API URL and service-role key
+ * from the environment (or .env.local). Creates its own venue per test, prefixed
+ * "p1-server-it", and deletes it afterwards.
+ */
+import { existsSync, readFileSync } from "node:fs";
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import type { Database } from "@/lib/supabase/database.types";
+
+import { fillCourt, fillFreeCourts } from "./fill";
+
+const enabled = !!process.env.SUPABASE_DB_URL;
+if (enabled && existsSync(".env.local")) {
+  for (const [k, v] of Object.entries(parseEnv(".env.local"))) process.env[k] ??= v;
+}
+
+function parseEnv(path: string): Record<string, string> {
+  const text = readFileSync(path, "utf8");
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+    if (m) out[m[1]] = m[2].replace(/^"|"$/g, "");
+  }
+  return out;
+}
+
+const createdVenues: string[] = [];
+const createdPlayers: string[] = [];
+
+function admin(): SupabaseClient<Database> {
+  return createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function ok<T>(p: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<NonNullable<T>> {
+  const { data, error } = await p;
+  if (error) throw new Error(error.message);
+  if (data == null) throw new Error("no data");
+  return data as NonNullable<T>;
+}
+
+/** A live session with `courts` courts and `players` ready players (ratings 2.5–4.5). */
+async function seedSession(db: SupabaseClient<Database>, label: string, courts: number, players: number) {
+  const venue = await ok(db.from("venues").insert({ name: `p1-server-it ${label} ${Date.now()}` }).select("id").single());
+  createdVenues.push(venue.id);
+  const courtRows = await ok(
+    db
+      .from("courts")
+      .insert(Array.from({ length: courts }, (_, i) => ({ venue_id: venue.id, label: `Court ${i + 1}`, sort_order: i + 1 })))
+      .select("id, sort_order"),
+  );
+  const session = await ok(
+    db.from("sessions").insert({ venue_id: venue.id, name: `p1-server-it ${label}`, status: "live" }).select("id").single(),
+  );
+  await ok(db.from("session_courts").insert(courtRows.map((c) => ({ session_id: session.id, court_id: c.id }))).select("court_id"));
+  const playerRows = await ok(
+    db
+      .from("players")
+      .insert(
+        Array.from({ length: players }, (_, i) => ({
+          display_name: `it-${label}-${i + 1}`.slice(0, 24),
+          self_rating: 2.5 + (i % 5) * 0.5,
+        })),
+      )
+      .select("id"),
+  );
+  createdPlayers.push(...playerRows.map((p) => p.id));
+  const t0 = Date.now() - 60 * 60_000;
+  await ok(
+    db.from("session_players").insert(
+      playerRows.map((p, i) => ({
+        session_id: session.id,
+        player_id: p.id,
+        wait_since: new Date(t0 + i * 30_000).toISOString(),
+      })),
+    ).select("id"),
+  );
+  return {
+    sessionId: session.id,
+    courtIds: courtRows.sort((a, b) => a.sort_order - b.sort_order).map((c) => c.id),
+    playerIds: playerRows.map((p) => p.id),
+  };
+}
+
+async function activeAssignments(db: SupabaseClient<Database>, sessionId: string) {
+  const matches = await ok(
+    db.from("matches").select("id, court_id, status, match_players(player_id, team)").eq("session_id", sessionId),
+  );
+  return matches.filter((m) => m.status === "called" || m.status === "in_progress");
+}
+
+afterAll(async () => {
+  if (!enabled) return;
+  const db = admin();
+  // Sessions first: matches reference courts without a cascade.
+  if (createdVenues.length) {
+    await ok(db.from("sessions").delete().in("venue_id", createdVenues).select("id"));
+    await ok(db.from("venues").delete().in("id", createdVenues).select("id"));
+  }
+  if (createdPlayers.length) await ok(db.from("players").delete().in("id", createdPlayers).select("id"));
+});
+
+describe.skipIf(!enabled)("fill integration (local Supabase)", () => {
+  it("fills 2 courts from 8 players with 8 distinct players", async () => {
+    const db = admin();
+    const s = await seedSession(db, "8x2", 2, 8);
+    const r = await fillFreeCourts(s.sessionId, db);
+
+    expect(r.skipped).toEqual([]);
+    expect(r.filled.map((f) => f.courtId)).toEqual(s.courtIds);
+    const matches = await activeAssignments(db, s.sessionId);
+    expect(matches).toHaveLength(2);
+    const ids = matches.flatMap((m) => m.match_players.map((mp) => mp.player_id));
+    expect(new Set(ids).size).toBe(8);
+    expect(matches.every((m) => m.match_players.filter((mp) => mp.team === "A").length === 2)).toBe(true);
+
+    const statuses = await ok(db.from("session_players").select("status").eq("session_id", s.sessionId));
+    expect(statuses.every((x) => x.status === "called")).toBe(true);
+
+    // Nothing left to fill: a second pass skips nothing and fills nothing.
+    expect(await fillFreeCourts(s.sessionId, db)).toEqual({ filled: [], skipped: [] });
+  });
+
+  it("realistic density: 4 courts, 40 players — 16 distinct players called, longest waiters first", async () => {
+    const db = admin();
+    const s = await seedSession(db, "40x4", 4, 40);
+    const r = await fillFreeCourts(s.sessionId, db);
+
+    expect(r.filled).toHaveLength(4);
+    const ids = (await activeAssignments(db, s.sessionId)).flatMap((m) => m.match_players.map((mp) => mp.player_id));
+    expect(new Set(ids).size).toBe(16);
+    // Fairness: every court is anchored by the longest waiter still free, so the
+    // four longest waiters overall are all on court.
+    for (const p of s.playerIds.slice(0, 4)) expect(ids).toContain(p);
+    // Passed-over players got a sit-out recorded; nobody picked keeps one.
+    const sp = await ok(db.from("session_players").select("player_id, status, sit_outs_in_a_row").eq("session_id", s.sessionId));
+    expect(sp.filter((x) => x.status === "called").every((x) => x.sit_outs_in_a_row === 0)).toBe(true);
+    expect(sp.filter((x) => x.status === "ready")).toHaveLength(24);
+  });
+
+  it("two concurrent fillCourt calls on different courts never double-book a player", async () => {
+    const db = admin();
+    for (let round = 0; round < 3; round++) {
+      // 10 players, 2 courts: both calls see the same pool and pick the same anchor.
+      const s = await seedSession(db, `race${round}`, 2, 10);
+      const [a, b] = await Promise.all([
+        fillCourt(s.sessionId, s.courtIds[0], admin()),
+        fillCourt(s.sessionId, s.courtIds[1], admin()),
+      ]);
+      expect(a.ok && b.ok).toBe(true);
+      const matches = await activeAssignments(db, s.sessionId);
+      expect(matches).toHaveLength(2);
+      const ids = matches.flatMap((m) => m.match_players.map((mp) => mp.player_id));
+      expect(ids).toHaveLength(8);
+      expect(new Set(ids).size).toBe(8);
+    }
+  });
+
+  it("skips when the session is not live and when too few players are ready", async () => {
+    const db = admin();
+    const s = await seedSession(db, "few", 1, 3);
+    expect(await fillCourt(s.sessionId, s.courtIds[0], db)).toEqual({
+      ok: false,
+      courtId: s.courtIds[0],
+      reason: "not enough ready players",
+    });
+    await ok(db.from("sessions").update({ status: "paused" }).eq("id", s.sessionId).select("id"));
+    const r = await fillFreeCourts(s.sessionId, db);
+    expect(r).toEqual({ filled: [], skipped: [{ courtId: s.courtIds[0], reason: "session is paused" }] });
+  });
+});

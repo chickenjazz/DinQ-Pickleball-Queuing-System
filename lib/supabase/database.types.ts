@@ -566,6 +566,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"current_join_token":
+{ Args: { "grace_minutes"?: number,"min_remaining_minutes"?: number,"session": string,"ttl_minutes"?: number }; Returns: Json
+                           },
 "current_player_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
