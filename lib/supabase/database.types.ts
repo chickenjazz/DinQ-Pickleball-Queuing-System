@@ -729,6 +729,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"resolve_join_token":
+{ Args: { "token": string }; Returns: {
+              "session_id": string,"status": Database["public"]['Enums']["session_status"],"venue_rating_mode": Database["public"]['Enums']["rating_mode"]
+            }[]
+                           },
 "rotate_join_token":
 { Args: { "grace_minutes"?: number,"session": string,"ttl_minutes"?: number }; Returns: string
                            },

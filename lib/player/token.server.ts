@@ -1,8 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
-
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 import type { RatingMode, SessionStatus } from "./types";
 
@@ -17,52 +15,39 @@ export type TokenLookup =
     }
   | { ok: false; reason: "invalid" | "ended" | "unavailable" };
 
-/** Same hash as private.hash_token(): sha256 hex of the raw token. */
-export function hashJoinToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
-}
-
 /**
  * Resolve a raw join token to its session for the join form header and rating mode.
- * session_join_tokens has no client access, so this reads with the service role on the
- * server and returns only display-safe fields. join_session re-validates the token.
+ * Runs as the visitor (anon or their anonymous user) through resolve_join_token(),
+ * a security-definer RPC that returns only the session id, status and rating mode;
+ * session and venue names come from the publicly readable sessions / venues tables.
+ * join_session re-validates the token.
  */
 export async function lookupJoinToken(token: string): Promise<TokenLookup> {
-  let admin;
+  let supabase;
   try {
-    admin = createAdminClient();
+    supabase = await createClient();
   } catch {
     return { ok: false, reason: "unavailable" };
   }
 
-  const nowIso = new Date().toISOString();
-  const { data: tok, error } = await admin
-    .from("session_join_tokens")
-    .select("session_id, expires_at")
-    .eq("token_hash", hashJoinToken(token))
-    .eq("revoked", false)
-    .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const { data: rows, error } = await supabase.rpc("resolve_join_token", { token });
   if (error) return { ok: false, reason: "unavailable" };
+  const tok = rows?.[0];
   if (!tok) return { ok: false, reason: "invalid" };
+  if (tok.status !== "live" && tok.status !== "paused") return { ok: false, reason: "ended" };
 
-  const { data: session } = await admin
+  const { data: session } = await supabase
     .from("sessions")
-    .select("id, name, status, venues(name, rating_mode)")
+    .select("id, name, venues(name)")
     .eq("id", tok.session_id)
     .maybeSingle();
-  if (!session) return { ok: false, reason: "invalid" };
-  if (session.status !== "live" && session.status !== "paused") return { ok: false, reason: "ended" };
-
-  const venue = Array.isArray(session.venues) ? session.venues[0] : session.venues;
+  const venue = Array.isArray(session?.venues) ? session.venues[0] : session?.venues;
   return {
     ok: true,
-    sessionId: session.id,
-    sessionName: session.name?.trim() || "Open play",
-    sessionStatus: session.status,
+    sessionId: tok.session_id,
+    sessionName: session?.name?.trim() || "Open play",
+    sessionStatus: tok.status,
     venueName: venue?.name ?? "Dinq",
-    ratingMode: venue?.rating_mode ?? "internal",
+    ratingMode: tok.venue_rating_mode ?? "internal",
   };
 }

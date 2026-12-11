@@ -40,8 +40,8 @@ select is(
       and has_function_privilege('anon', p.oid, 'execute')
       and p.proname not in ('current_player_id', 'is_venue_staff', 'is_venue_owner', 'is_session_member',
                             'session_venue', 'can_view_session', 'can_view_player',
-                            'public_session_board', 'get_session_leaderboard')),
-  '{}'::text[], 'anon can execute only the RLS helpers and the public board/leaderboard');
+                            'public_session_board', 'get_session_leaderboard', 'resolve_join_token')),
+  '{}'::text[], 'anon can execute only the RLS helpers, the public board/leaderboard and resolve_join_token');
 
 -- Default privileges: a brand-new function is closed to clients.
 create function public.zz_grants_probe() returns int language sql as 'select 1';
