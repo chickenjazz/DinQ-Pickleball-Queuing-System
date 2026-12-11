@@ -1,15 +1,24 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { PlayerSession } from "@/components/player/PlayerSession";
+import { PlayerShell } from "@/components/player/PlayerShell";
 
 export const metadata: Metadata = { title: "Your queue" };
 
-export default function SessionPage() {
+export default function SessionPage(props: PageProps<"/s/[sessionId]">) {
   return (
-    <PlaceholderPage
-      title="Your queue"
-      phase={1}
-      description="Your spot in line, the court call when you're up, and your on-court view."
-    />
+    <Suspense fallback={<PlayerShell>{null}</PlayerShell>}>
+      <SessionContent params={props.params} searchParams={props.searchParams} />
+    </Suspense>
   );
+}
+
+async function SessionContent({
+  params,
+  searchParams,
+}: Pick<PageProps<"/s/[sessionId]">, "params" | "searchParams">) {
+  const { sessionId } = await params;
+  const { welcome } = await searchParams;
+  return <PlayerSession key={sessionId} sessionId={sessionId} welcome={welcome === "1"} />;
 }
