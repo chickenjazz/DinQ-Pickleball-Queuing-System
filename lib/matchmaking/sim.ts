@@ -1,6 +1,6 @@
 import { pickMatch } from './engine';
 import { addMatchToHistory, emptyHistory, pairKey, wereLastPartners } from './history';
-import type { Candidate, Preset, Stack, Weights } from './types';
+import type { Candidate, MatchPick, Preset, Stack, Weights } from './types';
 
 /** mulberry32: small, fast, seedable PRNG returning [0, 1). */
 export function mulberry32(seed: number): () => number {
@@ -31,7 +31,9 @@ export interface SimConfig {
   windowSize?: number;
   /** Passed through to the engine (default 60 s). */
   waitToleranceMs?: number;
-  /** Game length ~ Normal(mean, sd) clamped to [min, max] minutes. Default 12/2/7/20. */
+  /** Passed through to the engine (default true). */
+  strictSitOuts?: boolean;
+  /** Game length ~ Normal(mean, sd) clamped to [min, max] minutes. Default 15/2/9/22. */
   gameMin?: { mean: number; sd: number; min: number; max: number };
   /** Arrivals spread uniformly over [0, arrivalWindowMin]. Default 0 (all at start). */
   arrivalWindowMin?: number;
@@ -47,6 +49,22 @@ export interface SimConfig {
   groupProb?: number;
   /** Explicit ratings (2.0–5.0); otherwise Normal(3.5, 0.6) rounded to 0.5. */
   ratings?: number[];
+  /**
+   * Realistic churn, drawn from a separate PRNG stream:
+   * - lateFrac of players arrive uniformly in [5, 45] min;
+   * - breakFrac take exactly one break (10–20 min) at a random time in [20, 90] min,
+   *   starting as soon as they are off court;
+   * - leaveFrac leave for good at a random time in [60, 105] min, once off court.
+   * Players affected by any of these are excluded from the games-played spread.
+   */
+  churn?: { lateFrac: number; breakFrac: number; leaveFrac: number };
+  /** Diagnostics hook, called after every pick. */
+  onPick?: (e: { now: number; pick: MatchPick; candidates: Candidate[] }) => void;
+}
+
+/** Theoretical minimum wait between games (PRD §9): (players − 4·courts) ÷ (4·courts) × game length. */
+export function theoreticalMinWait(players: number, courts: number, avgGameMin: number): number {
+  return (Math.max(0, players - 4 * courts) / (4 * courts)) * avgGameMin;
 }
 
 export interface SimMetrics {
@@ -64,6 +82,8 @@ export interface SimMetrics {
   avgTeamGap: number;
   maxConsecutiveSitOuts: number;
   fullSessionPlayers: number;
+  /** Per-player outcome, for diagnostics. Start times in minutes. */
+  playerStats: { id: string; games: number; fullSession: boolean; starts: number[] }[];
 }
 
 interface SimPlayer {
@@ -76,7 +96,11 @@ interface SimPlayer {
   arrival: number;
   breakStart: number;
   breakUntil: number;
+  /** Scheduled one-off break / departure (churn). */
+  breakAt: number;
+  leaveAt: number;
   fullSession: boolean;
+  starts: number[];
 }
 
 const MIN = 60_000;
@@ -90,7 +114,9 @@ function percentile(sorted: number[], p: number): number {
 export function simulate(cfg: SimConfig): SimMetrics {
   const rng = mulberry32(cfg.seed ?? 1);
   const duration = (cfg.durationMin ?? 120) * MIN;
-  const g = cfg.gameMin ?? { mean: 12, sd: 2, min: 7, max: 20 };
+  const g = cfg.gameMin ?? { mean: 15, sd: 2, min: 9, max: 22 };
+  const churnRng = mulberry32((cfg.seed ?? 1) ^ 0x9e3779b9);
+  const uni = (lo: number, hi: number) => (lo + churnRng() * (hi - lo)) * MIN;
   const [bLo, bHi] = cfg.breakMin ?? [5, 15];
   const pad = String(cfg.players).length;
 
@@ -98,7 +124,14 @@ export function simulate(cfg: SimConfig): SimMetrics {
   for (let i = 0; i < cfg.players; i++) {
     const rating =
       cfg.ratings?.[i] ?? Math.min(5, Math.max(2, Math.round((3.5 + 0.6 * normal(rng)) * 2) / 2));
-    const arrival = cfg.arrivalWindowMin ? Math.floor(rng() * cfg.arrivalWindowMin * MIN) : 0;
+    let arrival = cfg.arrivalWindowMin ? Math.floor(rng() * cfg.arrivalWindowMin * MIN) : 0;
+    let breakAt = Infinity;
+    let leaveAt = Infinity;
+    if (cfg.churn) {
+      if (churnRng() < cfg.churn.lateFrac) arrival = Math.floor(uni(5, 45));
+      if (churnRng() < cfg.churn.breakFrac) breakAt = Math.floor(uni(20, 90));
+      if (churnRng() < cfg.churn.leaveFrac) leaveAt = Math.floor(uni(60, 105));
+    }
     players.push({
       id: `p${String(i + 1).padStart(pad, '0')}`,
       rating,
@@ -109,7 +142,10 @@ export function simulate(cfg: SimConfig): SimMetrics {
       arrival,
       breakStart: 0,
       breakUntil: 0,
-      fullSession: arrival === 0,
+      breakAt,
+      leaveAt,
+      fullSession: arrival === 0 && breakAt === Infinity && leaveAt === Infinity,
+      starts: [],
     });
   }
   const byId = new Map(players.map((p) => [p.id, p]));
@@ -183,6 +219,19 @@ export function simulate(cfg: SimConfig): SimMetrics {
       c.ids = [];
       c.groupId = undefined;
     }
+    // Scheduled churn, applied once the player is off court.
+    for (const p of players) {
+      if (p.status !== 'ready') continue;
+      if (p.leaveAt <= now) {
+        p.status = 'left';
+        dropFromStacks(p.id);
+      } else if (p.breakAt <= now) {
+        p.status = 'break';
+        p.breakStart = now;
+        p.breakUntil = now + Math.round(uni(10, 20));
+        p.breakAt = Infinity;
+      }
+    }
 
     // Fill free courts.
     if (now < duration) {
@@ -205,16 +254,20 @@ export function simulate(cfg: SimConfig): SimMetrics {
           preset: cfg.preset,
           weights: cfg.weights,
           windowSize: cfg.windowSize,
+          freeCourts: courts.filter((x) => x.endsAt < 0).length,
           waitToleranceMs: cfg.waitToleranceMs,
+          strictSitOuts: cfg.strictSitOuts,
           now,
         });
         if (!pick) break;
+        cfg.onPick?.({ now, pick, candidates });
         const ids = [...pick.teamA, ...pick.teamB];
         for (const id of ids) {
           const p = byId.get(id)!;
           waits.push((now - p.waitSince) / MIN);
           p.status = 'playing';
           p.games++;
+          p.starts.push(Math.round(now / MIN));
           p.sitOuts = 0;
         }
         for (const id of pick.passedOverIds) {
@@ -247,6 +300,10 @@ export function simulate(cfg: SimConfig): SimMetrics {
       for (const p of players) {
         if (p.status === 'absent') next = Math.min(next, p.arrival);
         if (p.status === 'break') next = Math.min(next, p.breakUntil);
+        if (p.status === 'ready') {
+          if (p.leaveAt > now) next = Math.min(next, p.leaveAt);
+          if (p.breakAt > now) next = Math.min(next, p.breakAt);
+        }
       }
     }
     if (next === Infinity) break;
@@ -268,5 +325,6 @@ export function simulate(cfg: SimConfig): SimMetrics {
     avgTeamGap: games ? gapSum / games : 0,
     maxConsecutiveSitOuts: maxSitOuts,
     fullSessionPlayers: full.length,
+    playerStats: players.map((p) => ({ id: p.id, games: p.games, fullSession: p.fullSession, starts: p.starts })),
   };
 }

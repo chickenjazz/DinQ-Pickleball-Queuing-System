@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateWaitMinutes } from './eta';
+import { estimateGamesUntilPlay, estimateWaitMinutes, formatGamesUntilPlay } from './eta';
 import { buildHistory, opponentCount, pairKey, partnerCount, wereLastPartners } from './history';
 import { PRESETS, defaultWindowSize, resolveWeights } from './presets';
 import {
@@ -85,10 +85,20 @@ describe('presets', () => {
     expect(resolveWeights('custom', { partner: 9 })).toEqual({ ...PRESETS.fair, partner: 9 });
   });
 
-  it('window is 16 when skill weights dominate', () => {
+  it('window = max(12, 2 × eligible ÷ free courts), +4 for skill presets, capped at 20', () => {
+    // Light pools: the 12-player floor (16 with the skill bonus).
     expect(defaultWindowSize(PRESETS.fair)).toBe(12);
-    expect(defaultWindowSize(PRESETS.social)).toBe(12);
-    expect(defaultWindowSize(PRESETS.balanced)).toBe(16);
+    expect(defaultWindowSize(PRESETS.social, 5, 1)).toBe(12);
+    expect(defaultWindowSize(PRESETS.balanced, 5, 1)).toBe(16);
+    // 2 × 14 ÷ 2 = 14.
+    expect(defaultWindowSize(PRESETS.fair, 14, 2)).toBe(14);
+    expect(defaultWindowSize(PRESETS.balanced, 14, 2)).toBe(18);
+    // Dense Philippine open play (e.g. 24 waiting, 1 free court): capped at 20.
+    expect(defaultWindowSize(PRESETS.fair, 24, 1)).toBe(20);
+    expect(defaultWindowSize(PRESETS.balanced, 24, 1)).toBe(20);
+    expect(defaultWindowSize(PRESETS.fair, 50, 3)).toBe(20); // ceil(33.3) → cap
+    expect(defaultWindowSize(PRESETS.fair, 13, 3)).toBe(12); // ceil(8.7) → floor 12
+    expect(defaultWindowSize(PRESETS.fair, 30, 0)).toBe(20); // 0 free courts treated as 1
   });
 });
 
@@ -135,5 +145,35 @@ describe('eta', () => {
     expect(estimateWaitMinutes(11, 2, 900)).toBe(19);
     expect(estimateWaitMinutes(8, 0, 720)).toBeNull();
     expect(estimateWaitMinutes(8, 4, 720)! > estimateWaitMinutes(4, 4, 720)!).toBe(true);
+    // A free court takes the first 4 now.
+    expect(estimateWaitMinutes(3, 4, 900, 1)).toBe(0);
+    expect(estimateWaitMinutes(4, 4, 900, 1)).toBe(estimateWaitMinutes(0, 4, 900));
+  });
+
+  it('estimates games until play', () => {
+    // 4 courts: the next freed court (≈ half a slot) takes positions 0–3.
+    expect(estimateGamesUntilPlay(0, 4)).toBe(0.1); // 0.5 / 4 = 0.125
+    expect(estimateGamesUntilPlay(3, 4)).toBe(0.1);
+    expect(estimateGamesUntilPlay(4, 4)).toBe(0.4); // 1.5 / 4
+    // 10 players per court on 4 courts: the back of 24 waiting ≈ 1.4 games (PRD §9 minimum 1.5).
+    expect(estimateGamesUntilPlay(23, 4)).toBe(1.4);
+    // 12 per court: back of 32 waiting ≈ 1.9 games (minimum 2).
+    expect(estimateGamesUntilPlay(31, 4)).toBe(1.9);
+    expect(estimateGamesUntilPlay(7, 1)).toBe(1.5);
+    // Free courts fill first.
+    expect(estimateGamesUntilPlay(7, 3, 2)).toBe(0);
+    expect(estimateGamesUntilPlay(8, 3, 2)).toBe(0.2);
+    expect(estimateGamesUntilPlay(5, 0)).toBeNull();
+    expect(estimateGamesUntilPlay(5, 0, 2)).toBe(0);
+    // Monotone in position; consistent with minutes.
+    for (let p = 0; p < 40; p++) expect(estimateGamesUntilPlay(p + 1, 4)!).toBeGreaterThanOrEqual(estimateGamesUntilPlay(p, 4)!);
+    expect(estimateWaitMinutes(23, 4, 900)).toBe(Math.round(((5.5 / 4) * 900) / 60));
+  });
+
+  it('formats games until play', () => {
+    expect(formatGamesUntilPlay(0)).toBe('Next game');
+    expect(formatGamesUntilPlay(1)).toBe('~1 game');
+    expect(formatGamesUntilPlay(1.5)).toBe('~1.5 games');
+    expect(formatGamesUntilPlay(null)).toBe('Waiting for courts');
   });
 });

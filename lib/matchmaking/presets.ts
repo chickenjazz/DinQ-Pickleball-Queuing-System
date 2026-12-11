@@ -32,7 +32,18 @@ export function resolveWeights(preset: Preset = DEFAULT_PRESET, custom?: Partial
   return out;
 }
 
-/** Window size: 12 players, or 16 when skill weights (balance + spread) outweigh wait. */
-export function defaultWindowSize(w: Weights): number {
-  return w.balance + w.spread > w.wait ? 16 : 12;
+export const MIN_WINDOW = 12;
+export const MAX_WINDOW = 20;
+export const SKILL_WINDOW_BONUS = 4;
+
+/**
+ * Candidate window in players, anchor included (ARCHITECTURE §5.2 step 4):
+ * max(12, 2 × eligible players ÷ free courts), +4 when skill weights
+ * (balance + spread) outweigh wait, capped at 20 overall. The cap applies
+ * after the bonus so a solo anchor scores at most C(19,3) × 3 = 2 907 splits.
+ */
+export function defaultWindowSize(w: Weights, eligiblePlayers = 0, freeCourts = 1): number {
+  const perCourt = Math.ceil((2 * eligiblePlayers) / Math.max(1, freeCourts));
+  const bonus = w.balance + w.spread > w.wait ? SKILL_WINDOW_BONUS : 0;
+  return Math.min(MAX_WINDOW, Math.max(MIN_WINDOW, perCourt) + bonus);
 }

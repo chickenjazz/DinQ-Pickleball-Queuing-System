@@ -105,8 +105,19 @@ export interface EngineInput {
   now: number;
   /** Tag of the court being filled (null/undefined = untagged court). */
   courtTag?: string | null;
-  /** Players in anchor + window. Default 12, or 16 when balance+spread > wait. */
+  /**
+   * Players in anchor + window. Default: max(12, 2 × eligible players ÷ free
+   * courts), +4 when balance + spread > wait, capped at 20 (see presets.ts).
+   */
   windowSize?: number;
+  /** Courts free right now, including this one (default 1). Sizes the window. */
+  freeCourts?: number;
+  /**
+   * Hard rule (default true): a window player who was passed over last fill
+   * (sitOutsInARow ≥ 1) is never passed over again (see MatchPick.passedOverIds)
+   * whenever a legal court allows it.
+   */
+  strictSitOuts?: boolean;
   /**
    * Waits this close together (ms) count as equal in the wait term, so
    * variety and balance decide among e.g. a foursome that came off one court.
@@ -136,9 +147,14 @@ export interface MatchPick {
   anchorUnitId: string;
   breakdown: ScoreBreakdown;
   /**
-   * Window players that were NOT picked although they had waited longer than
-   * someone who was (i.e. genuinely passed over). The caller increments their
-   * sitOutsInARow and resets it to 0 for the picked players.
+   * Window players that were NOT picked although someone who waited less and
+   * has played at least as many games was (i.e. genuinely passed over). The
+   * caller increments their sitOutsInARow and resets it to 0 for the picked
+   * players and for everyone else who was not passed over this fill.
    */
   passedOverIds: PlayerId[];
+  /** Players considered (anchor + window). */
+  windowPlayers: number;
+  /** Team splits scored (bounded: < 3k at the 20-player window cap). */
+  optionsEvaluated: number;
 }
