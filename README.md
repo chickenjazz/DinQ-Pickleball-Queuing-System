@@ -4,6 +4,24 @@ Dinq is a web app for pickleball open play, with no login. Players scan a QR cod
 
 **Stack:** Next.js (App Router) · Supabase (Postgres, Realtime, anonymous auth) · Tailwind + shadcn/ui · Vercel
 
+## Getting started
+Requires Node 22+ and Docker (for the local Supabase stack).
+
+```bash
+npm install
+cp .env.example .env.local   # then paste the keys printed by `supabase start`
+npx supabase start
+npm run dev                  # http://localhost:3000
+```
+
+| Script | What it does |
+|---|---|
+| `npm run lint` | ESLint |
+| `npm run typecheck` | Generate Next.js route types, then `tsc --noEmit` |
+| `npm test` | Vitest unit tests (`**/*.test.ts`) |
+| `npm run test:e2e` | Playwright smoke tests (run `npx playwright install chromium` once) |
+| `npm run db:types` | Regenerate `lib/supabase/database.types.ts` from the local database |
+
 ## Docs
 - [PRD](./docs/PRD.md): problem, personas, features by phase, user stories, metrics
 - [Architecture](./docs/ARCHITECTURE.md): system design, identity, matchmaking algorithm, realtime, security
