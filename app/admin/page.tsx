@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { AdminGate } from "@/components/admin/admin-gate";
+import { Dashboard } from "@/components/admin/dashboard";
 
-export const metadata: Metadata = { title: "Admin" };
+export const metadata: Metadata = { title: "Organizer" };
 
 export default function AdminPage() {
   return (
-    <PlaceholderPage
-      title="Venue dashboard"
-      phase={1}
-      description="Set up sessions and see the venue's session list."
-    />
+    <AdminGate>
+      <Dashboard />
+    </AdminGate>
   );
 }

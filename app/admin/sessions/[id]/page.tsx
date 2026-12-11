@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { AdminGate } from "@/components/admin/admin-gate";
+import { LiveConsole } from "@/components/admin/console/live-console";
 
 export const metadata: Metadata = { title: "Live console" };
 
-export default function AdminSessionPage() {
+export default function AdminSessionPage({ params }: PageProps<"/admin/sessions/[id]">) {
   return (
-    <PlaceholderPage
-      title="Live console"
-      phase={1}
-      description="Fill courts, end matches, undo, pause, add walk-ins and drag players onto courts."
-    />
+    <AdminGate wide>
+      <Suspense>
+        {params.then(({ id }) => (
+          <LiveConsole sessionId={id} />
+        ))}
+      </Suspense>
+    </AdminGate>
   );
 }
