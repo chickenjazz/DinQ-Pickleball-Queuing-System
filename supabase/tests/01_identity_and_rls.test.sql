@@ -33,6 +33,8 @@ select throws_ok(
   '28000', 'invalid or expired join token', 'join_session rejects a bad token');
 
 select set_config('tests.sp1', (public.join_session(current_setting('tests.token'), 'P1', 3.0)).id::text, true);
+select set_config('tests.p1', (select player_id::text from public.session_players
+                                where id = current_setting('tests.sp1')::uuid), true);
 select is(
   (public.join_session(current_setting('tests.token'), 'P1 again', 3.5)).id::text,
   current_setting('tests.sp1'),
@@ -59,7 +61,8 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000001","r
 
 select throws_ok(
   $$ update public.session_players sp set status = 'break'
-      where sp.player_id = (select id from public.players where display_name = 'P2') $$,
+      where sp.player_id = (select p.id from public.players p join public.session_players sp on sp.player_id = p.id
+                          where sp.session_id = 'b0000000-0000-4000-8000-000000000002' and p.display_name = 'P2') $$,
   '42501', null, 'a player cannot update another player''s session_players row');
 select throws_ok(
   $$ update public.session_players set status = 'break' where id = current_setting('tests.sp1')::uuid $$,
@@ -76,7 +79,8 @@ select is(
 
 -- Updating someone else's players row silently matches nothing under RLS.
 update public.players set display_name = 'hacked'
- where id = (select id from public.players where display_name = 'P2');
+ where id = (select p.id from public.players p join public.session_players sp on sp.player_id = p.id
+                          where sp.session_id = 'b0000000-0000-4000-8000-000000000002' and p.display_name = 'P2');
 
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000003","role":"authenticated","is_anonymous":true}';
 select is(
@@ -117,10 +121,11 @@ select results_eq(
   $$ values ('a0000000-0000-4000-8000-000000000001'::uuid, false, null::text, true) $$,
   'claim links the auth user, clears the code and the walk-in flag');
 select is(
-  (select merged_into::text from public.players where display_name = 'P1 again'),
+  (select merged_into::text from public.players where id = current_setting('tests.p1')::uuid),
   current_setting('tests.walk_id'), 'the device''s previous player record is merged into the walk-in');
 select is(
-  (select count(*)::int from public.audit_log where action in ('claim_walk_in', 'claim_failed')),
+  (select count(*)::int from public.audit_log where action in ('claim_walk_in', 'claim_failed')
+     and session_id = 'b0000000-0000-4000-8000-000000000002'),
   2, 'claim attempts are audited');
 
 select * from finish();

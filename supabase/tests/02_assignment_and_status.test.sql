@@ -61,7 +61,7 @@ select is(
   (select sit_outs_in_a_row from public.session_players where player_id = 'd0000000-0000-4000-8000-000000000005'),
   1, 'passed-over players get a sit-out');
 select is(
-  (select count(*)::int from public.audit_log where action = 'assign'), 1, 'assignment is audited');
+  (select count(*)::int from public.audit_log where action = 'assign' and session_id = 'b0000000-0000-4000-8000-000000000002'), 1, 'assignment is audited');
 
 -- A second assign whose picks overlap the first fails.
 select throws_like(
@@ -93,7 +93,7 @@ select is(
   (select status::text from public.matches where id = current_setting('tests.m1')::uuid),
   'in_progress', 'all four checked in: match in progress');
 select is(
-  (select count(*)::int from public.session_players where status = 'on_court'), 4, 'players are on court');
+  (select count(*)::int from public.session_players where status = 'on_court' and session_id = 'b0000000-0000-4000-8000-000000000002'), 4, 'players are on court');
 
 -- ---------------------------------------------------------------- wait credit: break → ready
 set local role authenticated;

@@ -63,7 +63,7 @@ select lives_ok(
        '[{"player_id":"d0000000-0000-4000-8000-000000000001","team":"A"},{"player_id":"d0000000-0000-4000-8000-000000000002","team":"A"},
          {"player_id":"d0000000-0000-4000-8000-000000000003","team":"B"},{"player_id":"d0000000-0000-4000-8000-000000000004","team":"B"}]', 'stack') $$,
   'the whole group is assigned together');
-select public.staff_end_match((select id from public.matches limit 1), 11, 7);
+select public.staff_end_match((select id from public.matches where session_id = 'b0000000-0000-4000-8000-000000000002' limit 1), 11, 7);
 select is((select status::text from public.stacks where id = current_setting('tests.g')::uuid), 'completed',
   'a group lasts one game');
 

@@ -47,7 +47,8 @@ select is((public.confirm_score(current_setting('tests.m1')::uuid, true)).status
 reset role;
 set local request.jwt.claims = '';
 select is(
-  (select count(*)::int from public.session_players where status = 'ready' and games_played = 1), 4,
+  (select count(*)::int from public.session_players where status = 'ready' and games_played = 1
+     and session_id = 'b0000000-0000-4000-8000-000000000002'), 4,
   'players are back in the queue with a game counted');
 
 -- ---------------------------------------------------------------- match 2: ended early (no score)
