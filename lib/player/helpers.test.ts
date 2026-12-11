@@ -41,10 +41,11 @@ describe("format", () => {
     const now = Date.parse("2026-12-11T18:08:30Z");
     expect(formatElapsedMinutes("2026-12-11T18:00:00Z", now)).toBe("8m");
     expect(formatElapsedMinutes(null, now)).toBe("");
-    expect(formatEta(null)).toBe("Waiting for a court");
-    expect(formatEta(1, 1)).toBe("Next game · up any minute");
+    expect(formatEta(null)).toBe("Waiting for courts");
+    expect(formatEta(0, 0)).toBe("Next game · up any minute");
+    expect(formatEta(1, 0.1)).toBe("Next game · up any minute");
     expect(formatEta(25, 2)).toBe("~2 games · ~25 min");
-    expect(formatEta(8, 1)).toBe("Next game · ~8 min");
+    expect(formatEta(8, 0.5)).toBe("~0.5 games · ~8 min");
     expect(formatEta(6)).toBe("~6 min");
   });
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { estimateWaitMinutes } from "@/lib/matchmaking";
+import { estimateGamesUntilPlay, estimateWaitMinutes } from "@/lib/matchmaking";
 
-import { deriveQueueView, gamesUntilPlay, STILL_HERE_GRACE_MS } from "./deriveQueueView";
+import { deriveQueueView, STILL_HERE_GRACE_MS } from "./deriveQueueView";
 import type { PlayerSnapshot, SessionPlayerRow } from "./types";
 
 const T0 = Date.parse("2026-12-11T18:00:00Z");
@@ -63,8 +63,11 @@ describe("deriveQueueView", () => {
     expect(v.playersAhead).toBe(2);
     expect(v.queueLength).toBe(5);
     expect(v.activeCourts).toBe(2);
-    expect(v.etaMinutes).toBe(estimateWaitMinutes(2, 2, 900));
-    expect(v.gamesUntilPlay).toBe(1);
+    // Both courts are free: the 2 ahead and I all fit on them now.
+    expect(v.freeCourts).toBe(2);
+    expect(v.etaMinutes).toBe(estimateWaitMinutes(2, 2, 900, 2));
+    expect(v.etaMinutes).toBe(0);
+    expect(v.gamesUntilPlay).toBe(0);
     expect(v.upNext).toEqual([["Ana", "Ben", "You", "Cy"], ["Dee"]]);
     expect(v.sessionName).toBe("Thursday Open");
     expect(v.myName).toBe("Jess");
@@ -214,18 +217,33 @@ describe("deriveQueueView", () => {
     many[25] = sp("me", 25);
     const v = deriveQueueView(snapshot({ sessionPlayers: many }));
     expect(v.position).toBe(26);
-    // 2 courts × 4 = 8 per round; 25 ahead → I'm in round ceil(26/8) = 4
-    expect(v.gamesUntilPlay).toBe(4);
+    // Both courts free: 8 go now, 17 still ahead, then 2 courts free per game length.
+    expect(v.gamesUntilPlay).toBe(estimateGamesUntilPlay(25, 2, 2));
+    expect(v.gamesUntilPlay).toBe(2.3);
     expect(v.upNext).toHaveLength(4);
     expect(v.upNext.every((g) => g.length === 4)).toBe(true);
     expect(v.queueLength).toBe(40);
   });
 
-  it("gamesUntilPlay helper", () => {
-    expect(gamesUntilPlay(0, 4)).toBe(1);
-    expect(gamesUntilPlay(15, 4)).toBe(1);
-    expect(gamesUntilPlay(16, 4)).toBe(2);
-    expect(gamesUntilPlay(3, 0)).toBeNull();
+  it("games until play counts free courts and the courts in play (engine ETA)", () => {
+    const onCourt = ["eli", "fay", "gus", "hal"];
+    const v = deriveQueueView(
+      snapshot({
+        sessionPlayers: [
+          ...["ana", "ben", "cy", "dee", "p1", "p2"].map((id, i) => sp(id, i)),
+          sp("me", 10),
+          ...onCourt.map((id) => sp(id, 0, { status: "on_court" })),
+        ],
+        matches: [{ id: "m1", court_id: "c1", status: "in_progress", called_at: iso(10), started_at: iso(11) }],
+        matchPlayers: onCourt.map((id, i) => ({ match_id: "m1", player_id: id, team: i < 2 ? "A" : "B", checked_in_at: iso(11) })),
+      }),
+    );
+    expect(v.freeCourts).toBe(1);
+    expect(v.playersAhead).toBe(6);
+    // Court 2 takes 4 now; 2 still ahead wait on Court 1 (half a game on average).
+    expect(v.gamesUntilPlay).toBe(estimateGamesUntilPlay(6, 1, 1));
+    expect(v.gamesUntilPlay).toBe(0.5);
+    expect(v.etaMinutes).toBe(estimateWaitMinutes(6, 1, 900, 1));
   });
 
   it("no active courts: no ETA", () => {

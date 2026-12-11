@@ -1,3 +1,5 @@
+import { formatGamesUntilPlay } from "@/lib/matchmaking";
+
 /** "m:ss" for countdowns and timers; negative values clamp to 0:00. */
 export function formatClock(totalMs: number): string {
   const total = Math.max(0, Math.floor(totalMs / 1000));
@@ -16,13 +18,17 @@ export function formatElapsedMinutes(sinceIso: string | null, now: number): stri
   return `${minutes}m`;
 }
 
-/** ETA as games and minutes: "~2 games · ~25 min" (DESIGN §1.1). */
+/**
+ * ETA as games and minutes: "~1.5 games · ~25 min" (DESIGN §1.1). `games` is
+ * estimateGamesUntilPlay's value (0 = a free court takes you now), labelled by
+ * formatGamesUntilPlay.
+ */
 export function formatEta(minutes: number | null, games: number | null = null): string {
-  if (minutes === null && games === null) return "Waiting for a court";
-  if (games === 1 && (minutes === null || minutes <= 1)) return "Next game · up any minute";
+  if (minutes === null && games === null) return formatGamesUntilPlay(null);
+  if (games === 0 || (minutes !== null && minutes <= 1)) return "Next game · up any minute";
   const parts: string[] = [];
-  if (games !== null) parts.push(games === 1 ? "Next game" : `~${games} games`);
-  if (minutes !== null) parts.push(minutes <= 1 ? "up any minute" : `~${minutes} min`);
+  if (games !== null) parts.push(formatGamesUntilPlay(games));
+  if (minutes !== null) parts.push(`~${minutes} min`);
   return parts.join(" · ");
 }
 

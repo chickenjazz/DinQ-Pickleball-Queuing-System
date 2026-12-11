@@ -1,4 +1,4 @@
-import { estimateWaitMinutes } from "@/lib/matchmaking";
+import { estimateGamesUntilPlay, estimateWaitMinutes } from "@/lib/matchmaking";
 
 import type {
   MatchStatus,
@@ -63,9 +63,14 @@ export interface QueueView {
   queueLength: number;
   /** Estimated minutes until called; null when no estimate is possible. */
   etaMinutes: number | null;
-  /** Court rounds until I play (1 = the next wave of games); null when unknown. */
+  /**
+   * Game lengths until I play (estimateGamesUntilPlay): 0 = a free court takes me
+   * now, null when nothing is running and no court is free.
+   */
   gamesUntilPlay: number | null;
   activeCourts: number;
+  /** Active courts with no called / in-progress match right now. */
+  freeCourts: number;
   myMatch: MyMatchView | null;
   courts: CourtView[];
   /** The next foursomes in line (up to 4 groups of 4 names), "You" for the caller. */
@@ -82,13 +87,12 @@ export const STILL_HERE_GRACE_MS = 5 * 60_000;
 const UP_NEXT_GROUPS = 4;
 
 /**
- * Court rounds until a player with `playersAhead` people in front of them plays:
- * every round puts 4 × activeCourts players on court.
- * TODO: switch to estimateGamesUntilPlay from @/lib/matchmaking once it lands.
+ * Courts that free up at the engine ETA's rate: the ones mid-game, or every
+ * active court when none is running yet (they all start once the free ones fill).
  */
-export function gamesUntilPlay(playersAhead: number, activeCourts: number): number | null {
-  if (activeCourts <= 0) return null;
-  return Math.ceil((Math.max(0, playersAhead) + 1) / (4 * activeCourts));
+function runningCourts(activeCourts: number, freeCourts: number): number {
+  const running = activeCourts - freeCourts;
+  return running > 0 ? running : activeCourts;
 }
 
 const ms = (iso: string) => new Date(iso).getTime();
@@ -189,6 +193,9 @@ export function deriveQueueView(snap: PlayerSnapshot): QueueView {
   else if (myMatch?.status === "in_progress" || mine.status === "on_court") screen = "on_court";
   else screen = "waiting";
 
+  const freeCourts = courts.filter((c) => c.state === "empty").length;
+  const running = runningCourts(activeCourts.length, freeCourts);
+
   const myIndex = screen === "waiting" && me ? queue.findIndex((sp) => sp.player_id === me.id) : -1;
   const playersAhead = myIndex >= 0 ? myIndex : null;
 
@@ -208,9 +215,10 @@ export function deriveQueueView(snap: PlayerSnapshot): QueueView {
     etaMinutes:
       playersAhead === null
         ? null
-        : estimateWaitMinutes(playersAhead, activeCourts.length, session.avg_game_seconds),
-    gamesUntilPlay: playersAhead === null ? null : gamesUntilPlay(playersAhead, activeCourts.length),
+        : estimateWaitMinutes(playersAhead, running, session.avg_game_seconds, freeCourts),
+    gamesUntilPlay: playersAhead === null ? null : estimateGamesUntilPlay(playersAhead, running, freeCourts),
     activeCourts: activeCourts.length,
+    freeCourts,
     myMatch,
     courts,
     upNext: Array.from({ length: Math.min(UP_NEXT_GROUPS, Math.ceil(queue.length / 4)) }, (_, g) =>
