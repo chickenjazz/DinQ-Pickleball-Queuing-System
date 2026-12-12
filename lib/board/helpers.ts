@@ -37,51 +37,81 @@ export function courtTimer(match: BoardMatch | null, now: number): string | null
 }
 
 /**
- * A queue "unit": a solo player, or a run of stack members that queue together.
- * The board only exposes `in_stack` (no stack id), but all members of an active
- * stack share the stack's unit wait as `waiting_since`, so consecutive stack
- * members with the same `waiting_since` are one unit.
+ * A queue "unit": a solo player, or the members of one stack, which queue and play together.
+ * Stack members are grouped by the board's opaque `stack_key`, so grouping no longer depends
+ * on members sitting next to each other or sharing a timestamp.
  */
 export interface QueueUnit {
   members: BoardQueueEntry[];
   isStack: boolean;
+  /** Queue position of the unit (its first member's). */
+  position: number;
+  /** Shared stack key; null for solo players. */
+  stackKey: string | null;
+  /** 2 = pair, 4 = group; null for solo players. */
+  stackSize: 2 | 4 | null;
 }
 
 export function queueUnits(queue: readonly BoardQueueEntry[]): QueueUnit[] {
   const sorted = [...queue].sort((a, b) => a.position - b.position);
   const units: QueueUnit[] = [];
+  const byKey = new Map<string, QueueUnit>();
   for (const entry of sorted) {
-    const last = units[units.length - 1];
-    if (
-      entry.in_stack &&
-      last?.isStack &&
-      last.members.length < 4 &&
-      last.members[0].waiting_since === entry.waiting_since
-    ) {
-      last.members.push(entry);
-    } else {
-      units.push({ members: [entry], isStack: entry.in_stack });
+    const key = entry.stack_key ?? null;
+    const existing = key ? byKey.get(key) : undefined;
+    if (existing) {
+      existing.members.push(entry);
+      continue;
     }
+    const unit: QueueUnit = {
+      members: [entry],
+      isStack: key !== null,
+      position: entry.position,
+      stackKey: key,
+      stackSize: key !== null ? (entry.stack_size ?? null) : null,
+    };
+    if (key) byKey.set(key, unit);
+    units.push(unit);
   }
   return units;
 }
 
+/** "Ana + Ben" for a stack, the name for a solo player. */
+export function unitLabel(unit: QueueUnit): string {
+  return unit.members.map((m) => m.display_name).join(" + ");
+}
+
+/** Units whose members match a name query (a stack shows when any member matches). */
+export function filterUnits(units: readonly QueueUnit[], query: string): QueueUnit[] {
+  if (!query.trim()) return [...units];
+  return units.filter((u) => filterByName(u.members, query).length > 0);
+}
+
 /**
  * "Up next": the next `count` foursomes from the queue, taking units in queue order and
- * never splitting a stack. First fit: a unit that doesn't fit the current foursome is
- * placed in the next one that has room. Only complete foursomes are returned.
+ * never splitting a stack (a group of 4 is a whole foursome). First fit: a unit that doesn't
+ * fit the current foursome is placed in the next one that has room. Only complete
+ * foursomes are returned, each as its units in order.
  */
-export function upNextGroups(queue: readonly BoardQueueEntry[], count = 2): BoardQueueEntry[][] {
-  const groups: BoardQueueEntry[][] = Array.from({ length: count }, () => []);
+export function upNextUnits(queue: readonly BoardQueueEntry[], count = 2): QueueUnit[][] {
+  const groups: QueueUnit[][] = Array.from({ length: count }, () => []);
+  const size = (g: QueueUnit[]) => g.reduce((n, u) => n + u.members.length, 0);
   for (const unit of queueUnits(queue)) {
-    const target = groups.find((g) => g.length + unit.members.length <= 4);
+    const n = unit.members.length;
+    if (n > 4) continue; // defensive: never seen, can't fit a court
+    const target = groups.find((g) => size(g) + n <= 4);
     if (!target) {
-      if (groups.every((g) => g.length === 4)) break;
+      if (groups.every((g) => size(g) === 4)) break;
       continue;
     }
-    target.push(...unit.members);
+    target.push(unit);
   }
-  return groups.filter((g) => g.length === 4);
+  return groups.filter((g) => size(g) === 4);
+}
+
+/** {@link upNextUnits} flattened to players. */
+export function upNextGroups(queue: readonly BoardQueueEntry[], count = 2): BoardQueueEntry[][] {
+  return upNextUnits(queue, count).map((g) => g.flatMap((u) => u.members));
 }
 
 /**
