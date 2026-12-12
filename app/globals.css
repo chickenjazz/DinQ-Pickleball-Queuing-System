@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Dinq design tokens (docs/DESIGN.md §2).
+ * Brand tokens are fixed across themes; the shadcn semantic tokens below map onto them
+ * for light ("indoor") and dark ("night court").
+ */
+:root {
+  --court: #0f5132;
+  --court-2: #1e7a4f;
+  --ball: #d9f24a;
+  --line: #ffffff;
+  --ink: #0b1210;
+  --paper: #f6f7f2;
+  --warn: #f59e0b;
+  --danger: #dc2626;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: #ffffff;
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--ink);
+  --primary: var(--court);
+  --primary-foreground: var(--line);
+  --secondary: #e4e9df;
+  --secondary-foreground: var(--ink);
+  --muted: #e9ece4;
+  --muted-foreground: #3b4740;
+  --accent: var(--ball);
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --border: #cfd6cb;
+  --input: #cfd6cb;
+  --ring: var(--court-2);
+  --chart-1: var(--court);
+  --chart-2: var(--court-2);
+  --chart-3: var(--ball);
+  --chart-4: var(--warn);
+  --chart-5: var(--danger);
+  --radius: 0.75rem; /* 12px cards */
+  --sidebar: var(--paper);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--court);
+  --sidebar-primary-foreground: var(--line);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/* Night court */
+.dark {
+  --background: #07140e;
+  --foreground: #eef3ea;
+  --card: #0d2419;
+  --card-foreground: #eef3ea;
+  --popover: #0d2419;
+  --popover-foreground: #eef3ea;
+  --primary: var(--ball);
+  --primary-foreground: var(--ink);
+  --secondary: #143524;
+  --secondary-foreground: #eef3ea;
+  --muted: #123020;
+  --muted-foreground: #b9c7bd;
+  --accent: var(--court-2);
+  --accent-foreground: var(--line);
+  --destructive: #f05252;
+  --border: #1f4a33;
+  --input: #1f4a33;
+  --ring: var(--ball);
+  --sidebar: #07140e;
+  --sidebar-foreground: #eef3ea;
+  --sidebar-primary: var(--ball);
+  --sidebar-primary-foreground: var(--ink);
+  --sidebar-accent: #123020;
+  --sidebar-accent-foreground: #eef3ea;
+  --sidebar-border: #1f4a33;
+  --sidebar-ring: var(--ball);
+}
+
+@theme inline {
+  /* Brand palette: bg-court, text-ball, border-line, ... */
+  --color-court: var(--court);
+  --color-court-2: var(--court-2);
+  --color-ball: var(--ball);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Type scale (DESIGN §2): 14 / 16 / 20 / 28 / 40 / 72 (TV) */
+  --text-tv: 4.5rem;
+  --text-tv--line-height: 1.05;
+}
+
+/* Tabular numerals for positions, timers and scores. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground text-base;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
