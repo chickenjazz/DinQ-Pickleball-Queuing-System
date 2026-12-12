@@ -1,4 +1,5 @@
 import { estimateGamesUntilPlay, estimateWaitMinutes } from "@/lib/matchmaking";
+import { epochMs } from "@/lib/time";
 
 import type {
   MatchStatus,
@@ -95,7 +96,8 @@ function runningCourts(activeCourts: number, freeCourts: number): number {
   return running > 0 ? running : activeCourts;
 }
 
-const ms = (iso: string) => new Date(iso).getTime();
+// Microsecond-precise, so ties within a millisecond sort like the database (lib/time).
+const ms = (iso: string) => epochMs(iso);
 
 function byQueueOrder(a: SessionPlayerRow, b: SessionPlayerRow): number {
   const diff = ms(a.wait_since) - ms(b.wait_since);

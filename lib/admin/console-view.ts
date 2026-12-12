@@ -1,4 +1,5 @@
 import { buildUnits, type Candidate, type Stack } from "@/lib/matchmaking";
+import { epochMs } from "@/lib/time";
 
 import type { ConsoleData, PlayerStatus, RosterRow } from "./types";
 
@@ -88,7 +89,8 @@ export interface ConsoleView {
   queueHead: ConsolePlayer | null;
 }
 
-const ms = (iso: string | null | undefined): number | null => (iso ? Date.parse(iso) : null);
+// Microsecond-precise, so ties within a millisecond sort like the database (lib/time).
+const ms = (iso: string | null | undefined): number | null => (iso ? epochMs(iso) : null);
 
 export function rosterRating(r: Pick<RosterRow, "self_rating" | "dupr_rating">): number | null {
   const v = r.self_rating ?? r.dupr_rating;

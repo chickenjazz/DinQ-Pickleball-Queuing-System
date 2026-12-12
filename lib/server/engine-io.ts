@@ -14,6 +14,7 @@ import {
   type Weights,
 } from "@/lib/matchmaking";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { epochMs } from "@/lib/time";
 import type { Database } from "@/lib/supabase/database.types";
 
 type Admin = SupabaseClient<Database>;
@@ -101,7 +102,7 @@ export function mapEngineInput(raw: RawEngineData): EngineInput {
       playerId: p.playerId,
       name: p.displayName,
       rating: engineRating(seed, p.elo ?? undefined, p.elo == null ? 0 : p.gamesTotal),
-      waitSince: Date.parse(p.waitSince),
+      waitSince: epochMs(p.waitSince),
       gamesPlayed: p.gamesPlayed,
       sitOutsInARow: p.sitOutsInARow,
       status: p.status,
