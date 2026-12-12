@@ -6,12 +6,15 @@ import {
   courtTimer,
   elapsedSince,
   filterByName,
+  filterUnits,
   formatElapsed,
   joinHref,
   queueUnits,
   secondsUntil,
   teamPlayers,
+  unitLabel,
   upNextGroups,
+  upNextUnits,
   walkInsFirst,
 } from "./helpers";
 import type { BoardCourt, BoardMatch, BoardQueueEntry } from "./types";
@@ -28,6 +31,10 @@ function q(name: string, pos: number, opts: Partial<BoardQueueEntry> = {}): Boar
     waiting_since: iso(pos),
     ...opts,
   };
+}
+
+function st(name: string, pos: number, key: string, size: 2 | 4, wait = iso(100)): BoardQueueEntry {
+  return q(name, pos, { in_stack: true, stack_key: key, stack_size: size, waiting_since: wait });
 }
 
 function match(over: Partial<BoardMatch> = {}): BoardMatch {
@@ -101,43 +108,67 @@ describe("queueUnits / upNextGroups", () => {
     expect(upNextGroups(queue, 1)[0].map((p) => p.display_name)).toEqual(["A", "B", "C", "D"]);
   });
 
-  it("treats consecutive stack members with the same unit wait as one unit", () => {
-    const w = iso(2);
-    const queue = [q("A", 1), q("S1", 2, { in_stack: true, waiting_since: w }), q("S2", 3, { in_stack: true, waiting_since: w }), q("B", 4)];
+  it("groups stack members by stack_key into one unit", () => {
+    const queue = [q("A", 1), st("S1", 2, "k1", 2), st("S2", 3, "k1", 2), q("B", 4)];
     const units = queueUnits(queue);
     expect(units.map((u) => u.members.map((m) => m.display_name))).toEqual([["A"], ["S1", "S2"], ["B"]]);
-    expect(units[1].isStack).toBe(true);
+    expect(units[1]).toMatchObject({ isStack: true, stackKey: "k1", stackSize: 2, position: 2 });
+    expect(units[0]).toMatchObject({ isStack: false, stackKey: null, stackSize: null });
+    expect(unitLabel(units[1])).toBe("S1 + S2");
   });
 
-  it("never splits a stack across foursomes (first fit)", () => {
-    const w = iso(3);
-    const stack = ["S1", "S2", "S3", "S4"].map((n, i) => q(n, 3 + i, { in_stack: true, waiting_since: w }));
+  it("groups by key even when members aren't adjacent or timestamps differ", () => {
+    const queue = [st("P1", 1, "k1", 2, iso(1)), q("A", 2), st("P2", 3, "k1", 2, iso(9))];
+    const units = queueUnits(queue);
+    expect(units.map((u) => u.members.map((m) => m.display_name))).toEqual([["P1", "P2"], ["A"]]);
+    expect(units[0].position).toBe(1);
+  });
+
+  it("does not merge two stacks that share a unit wait (old heuristic's failure)", () => {
+    const w = iso(5);
+    const queue = [st("S1", 1, "k1", 2, w), st("S2", 2, "k1", 2, w), st("T1", 3, "k2", 2, w), st("T2", 4, "k2", 2, w)];
+    expect(queueUnits(queue).map((u) => u.members.map((m) => m.display_name))).toEqual([
+      ["S1", "S2"],
+      ["T1", "T2"],
+    ]);
+  });
+
+  it("a member flagged in_stack without a key (older payload) stays a solo unit", () => {
+    const queue = [q("A", 1, { in_stack: true }), q("B", 2, { in_stack: true })];
+    expect(queueUnits(queue).map((u) => u.isStack)).toEqual([false, false]);
+  });
+
+  it("a group of 4 is a whole foursome and is never split (first fit)", () => {
+    const stack = ["S1", "S2", "S3", "S4"].map((n, i) => st(n, 3 + i, "g", 4));
     const queue = [q("A", 1), q("B", 2), ...stack, q("C", 7), q("D", 8)];
     expect(upNextGroups(queue).map((g) => g.map((p) => p.display_name))).toEqual([
       ["A", "B", "C", "D"],
       ["S1", "S2", "S3", "S4"],
     ]);
+    const units = upNextUnits(queue);
+    expect(units[1]).toHaveLength(1);
+    expect(units[1][0]).toMatchObject({ isStack: true, stackSize: 4 });
   });
 
   it("keeps a pair together", () => {
-    const w = iso(4);
-    const queue = [q("A", 1), q("B", 2), q("C", 3), q("P1", 4, { in_stack: true, waiting_since: w }), q("P2", 5, { in_stack: true, waiting_since: w }), q("D", 6), q("E", 7)];
+    const queue = [q("A", 1), q("B", 2), q("C", 3), st("P1", 4, "p", 2), st("P2", 5, "p", 2), q("D", 6), q("E", 7)];
     // The pair doesn't fit after A B C, so D fills the first foursome; the second
     // (P1 P2 E) is incomplete and not shown.
     expect(upNextGroups(queue).map((g) => g.map((p) => p.display_name))).toEqual([["A", "B", "C", "D"]]);
     queue.push(q("F", 8));
     expect(upNextGroups(queue)[1].map((p) => p.display_name)).toEqual(["P1", "P2", "E", "F"]);
+    expect(upNextUnits(queue)[1].map(unitLabel)).toEqual(["P1 + P2", "E", "F"]);
   });
 
-  it("separates two adjacent stacks with different unit waits", () => {
-    const queue = [
-      q("S1", 1, { in_stack: true, waiting_since: iso(1) }),
-      q("S2", 2, { in_stack: true, waiting_since: iso(1) }),
-      q("T1", 3, { in_stack: true, waiting_since: iso(3) }),
-      q("T2", 4, { in_stack: true, waiting_since: iso(3) }),
-    ];
-    expect(queueUnits(queue)).toHaveLength(2);
-    expect(upNextGroups(queue)[0].map((p) => p.display_name)).toEqual(["S1", "S2", "T1", "T2"]);
+  it("two pairs make a foursome", () => {
+    const queue = [st("S1", 1, "a", 2), st("S2", 2, "a", 2), st("T1", 3, "b", 2), st("T2", 4, "b", 2)];
+    expect(upNextUnits(queue)[0].map(unitLabel)).toEqual(["S1 + S2", "T1 + T2"]);
+  });
+
+  it("filterUnits keeps a whole stack when any member matches", () => {
+    const units = queueUnits([q("Ana", 1), st("Ben", 2, "k", 2), st("Cy", 3, "k", 2)]);
+    expect(filterUnits(units, "cy").map(unitLabel)).toEqual(["Ben + Cy"]);
+    expect(filterUnits(units, " ")).toHaveLength(2);
   });
 
   it("returns nothing for a short or empty queue", () => {

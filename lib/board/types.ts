@@ -18,7 +18,7 @@ export interface BoardSession {
   checkin_seconds: number;
   avg_game_seconds: number;
   tv_rotate_leaderboard: boolean;
-  leaderboard_visibility: "on" | "off" | "staff";
+  leaderboard_visibility: LeaderboardVisibility;
   stacks_enabled: boolean;
 }
 
@@ -53,12 +53,30 @@ export interface BoardQueueEntry {
   display_name: string;
   is_walk_in: boolean;
   in_stack: boolean;
+  /**
+   * Opaque id shared by every member of one active stack (md5 of the stack id), null for
+   * solo players. Optional so an older board payload still parses.
+   */
+  stack_key?: string | null;
+  /** 2 = pair, 4 = group of 4; null for solo players. */
+  stack_size?: 2 | 4 | null;
   /** For stack members this is the stack's unit wait (shared by all members). */
   waiting_since: string;
 }
 
+export type LeaderboardVisibility = "on" | "off" | "staff";
+
+/** Display settings (phase 2). Older payloads only carry them on `session`. */
+export interface BoardSettings {
+  leaderboardVisibility: LeaderboardVisibility;
+  tvRotateLeaderboard: boolean;
+  autoFill?: boolean;
+  stacksEnabled?: boolean;
+}
+
 export interface Board {
   session: BoardSession;
+  settings?: BoardSettings;
   courts: BoardCourt[];
   queue: BoardQueueEntry[];
   on_break_count: number;

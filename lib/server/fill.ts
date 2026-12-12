@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { pickMatch, type MatchPick } from "@/lib/matchmaking";
+import { rankPicks, type EngineInput, type MatchPick } from "@/lib/matchmaking";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -30,6 +30,40 @@ export interface FillSummary {
 
 export type FillOutcome = ({ ok: true } & Filled) | ({ ok: false } & Skipped);
 
+/** Skip reason when the session's auto-fill is off (organizer Accepts each court). */
+export const AUTO_FILL_OFF = "auto_fill_off";
+
+/** How many alternatives Shuffle cycles through before wrapping to the best pick again. */
+export const MAX_SHUFFLE = 50;
+
+/** Parse a Shuffle index from a query string / JSON body: absent = 0; otherwise a non-negative integer. */
+export function parseShuffle(v: unknown): number | null {
+  if (v === undefined || v === null || v === "") return 0;
+  const n = typeof v === "string" ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export interface ShufflePick {
+  pick: MatchPick;
+  /** Index actually used (shuffle wraps around the available alternatives). */
+  index: number;
+  /** Distinct alternatives available (capped at MAX_SHUFFLE); null when not counted. */
+  total: number | null;
+}
+
+/**
+ * The `shuffle`-th best distinct foursome (0 = the engine's pick). Wraps around
+ * when there are fewer alternatives, so pressing Shuffle keeps cycling. The fill
+ * preview and POST /fill { shuffle } both use this, so Accept commits exactly
+ * the previewed pick when the pool has not moved.
+ */
+export function pickWithShuffle(input: EngineInput, shuffle = 0, countAlternatives = false): ShufflePick | null {
+  const ranked = shuffle === 0 && !countAlternatives ? rankPicks(input, 1) : rankPicks(input, MAX_SHUFFLE);
+  if (ranked.length === 0) return null;
+  const index = shuffle % ranked.length;
+  return { pick: ranked[index], index, total: shuffle === 0 && !countAlternatives ? null : ranked.length };
+}
+
 /** assign_court refused because the pool moved under us (another court took a player). */
 export function isRaceError(message: string): boolean {
   return /not ready|without the rest of the stack/i.test(message);
@@ -52,13 +86,14 @@ export async function fillCourt(
   courtId: string,
   admin: Admin = createAdminClient(),
   freeCourts?: number,
+  shuffle = 0,
 ): Promise<FillOutcome> {
   const free = freeCourts ?? (await countFreeCourts(sessionId, courtId, admin));
   for (let attempt = 0; attempt < 2; attempt++) {
     const { input, sessionStatus } = await loadEngineInput(sessionId, courtId, admin, free);
     if (sessionStatus !== "live") return { ok: false, courtId, reason: `session is ${sessionStatus}` };
 
-    const pick = pickMatch(input);
+    const pick = pickWithShuffle(input, shuffle)?.pick;
     if (!pick) return { ok: false, courtId, reason: "not enough ready players" };
 
     const source = pick.unitIds.some((u) => u.startsWith("pair:") || u.startsWith("group:")) ? "stack" : "auto";
@@ -127,16 +162,31 @@ export async function countFreeCourts(sessionId: string, courtId: string, admin:
   return Math.max(1, free.length + (free.includes(courtId) ? 0 : 1));
 }
 
-/** Fill every free court of a live session, in court order. */
+/**
+ * Fill every free court of a live session, in court order: the automatic path
+ * (/tick, cron, POST /fill without a courtId). With sessions.auto_fill off it
+ * starts no court and reports each free court as skipped 'auto_fill_off'; the
+ * organizer fills courts one by one (POST /fill { courtId }). Replacements for
+ * a declined slot of an already-called match happen inside decline_call and do
+ * not go through here.
+ */
 export async function fillFreeCourts(sessionId: string, admin: Admin = createAdminClient()): Promise<FillSummary> {
   const summary: FillSummary = { filled: [], skipped: [] };
-  const { data: session, error } = await admin.from("sessions").select("status").eq("id", sessionId).maybeSingle();
+  const { data: session, error } = await admin
+    .from("sessions")
+    .select("status, auto_fill")
+    .eq("id", sessionId)
+    .maybeSingle();
   if (error) throw new Error(`load session: ${error.message}`);
   if (!session) return summary;
 
   const courts = await listFreeCourts(sessionId, admin);
   if (session.status !== "live") {
     summary.skipped = courts.map((courtId) => ({ courtId, reason: `session is ${session.status}` }));
+    return summary;
+  }
+  if (session.auto_fill === false) {
+    summary.skipped = courts.map((courtId) => ({ courtId, reason: AUTO_FILL_OFF }));
     return summary;
   }
   for (const [i, courtId] of courts.entries()) {

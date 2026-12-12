@@ -1,16 +1,30 @@
 "use client";
 
-import { use, useCallback, useRef } from "react";
+import { use, useCallback, useRef, useState } from "react";
 
 import {
   callingCourts,
   courtTimer,
   secondsUntil,
   teamPlayers,
-  upNextGroups,
+  unitLabel,
+  upNextUnits,
+  type QueueUnit,
 } from "@/lib/board/helpers";
+import {
+  boardSettings,
+  leaderboardPublic,
+  leaderValue,
+  medal,
+  rankedRows,
+  topRows,
+  TV_CATEGORIES,
+  type LeaderRow,
+} from "@/lib/board/leaderboard";
+import { rotationEnabled, rotationSlot, tvView, type TvView } from "@/lib/board/rotation";
 import type { Board, BoardCourt, BoardMatchPlayer } from "@/lib/board/types";
 import { useBoard, useNow } from "@/lib/board/useBoard";
+import { useLeaders, type LeadersByCategory } from "@/lib/board/useLeaders";
 import type { SessionEvent } from "@/lib/realtime/useSessionChannel";
 import { cn } from "@/lib/utils";
 
@@ -37,18 +51,46 @@ const FLASH_CSS = `
 export function DisplayBoard({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
   const qrRef = useRef<JoinQrHandle>(null);
+  // Start of the current leaderboard-rotation cycle (see lib/board/rotation.ts).
+  const [anchor, setAnchor] = useState<number | null>(null);
 
   const onEvent = useCallback((event: SessionEvent, payload: Record<string, unknown>) => {
     // Another TV (or the console) rotated the token. The broadcast carries no token
     // (public channel), so ask POST /qr for the current one; it only rotates when due.
+    // A court call cuts straight back to the court board and restarts the rotation cycle.
+    if (event === "court_call") setAnchor(Date.now());
     if (event === "qr_rotated") {
       if (typeof payload.joinUrl === "string") qrRef.current?.showJoinUrl(payload.joinUrl);
       else qrRef.current?.refresh();
     }
   }, []);
 
-  const { board, loaded, notFound, error, status, reload } = useBoard(sessionId, { onEvent });
+  const { board, loaded, notFound, error, status: channelStatus, reload } = useBoard(sessionId, { onEvent });
   const now = useNow();
+
+  const settings = board ? boardSettings(board) : null;
+  const anyCalling = !!board && callingCourts(board.courts).length > 0;
+  // Adjust rotation state during render (no effect): start the cycle on the first clock tick,
+  // and restart it when the last call clears, so the courts get a full slot after a call.
+  const [prevCalling, setPrevCalling] = useState(anyCalling);
+  if (anchor === null && now !== null) setAnchor(now);
+  if (prevCalling !== anyCalling) {
+    setPrevCalling(anyCalling);
+    if (!anyCalling && now !== null) setAnchor(now);
+  }
+
+  const status = board?.session.status ?? "draft";
+  const rotating = !!settings && rotationEnabled(settings, status);
+  const slot = rotationSlot(now, anchor);
+  const { data: leaders } = useLeaders(sessionId, TV_CATEGORIES, { enabled: rotating, refreshKey: slot });
+  const hasLeaders = rankedRows(leaders?.games ?? [], "games").length > 0;
+  const view: TvView = settings
+    ? tvView({ now, anchor, settings, status, anyCalling, hasLeaders })
+    : "courts";
+
+  const ended = status === "ended";
+  const showEndedLeaders = ended && !!settings && leaderboardPublic(settings);
+  const { data: endedLeaders } = useLeaders(sessionId, ["wins"], { enabled: showEndedLeaders });
 
   return (
     <div
@@ -57,17 +99,19 @@ export function DisplayBoard({ params }: { params: Promise<{ sessionId: string }
       data-testid="display-board"
     >
       <style>{FLASH_CSS}</style>
-      <ReconnectBanner status={status} loaded={loaded} className="text-[1.5em]" />
+      <ReconnectBanner status={channelStatus} loaded={loaded} className="text-[1.5em]" />
       {!loaded ? (
         <DisplaySkeletonBody />
       ) : notFound ? (
         <FullMessage title="Session not found" body="Check the display link with the organizer." />
       ) : !board ? (
         <FullMessage title="Can't load the board" body={error ?? "Unknown error"} onRetry={() => void reload()} />
-      ) : board.session.status === "ended" ? (
-        <FullMessage title="Thanks for playing 🎾" body={`${board.session.name} has ended. See you next time!`} />
+      ) : ended ? (
+        <FullMessage title="Thanks for playing 🎾" body={`${board.session.name} has ended. See you next time!`}>
+          {showEndedLeaders && <EndedLeaders rows={topRows(endedLeaders?.wins ?? [], "wins", 3)} />}
+        </FullMessage>
       ) : (
-        <BoardBody board={board} now={now} sessionId={sessionId} qrRef={qrRef} />
+        <BoardBody board={board} now={now} sessionId={sessionId} qrRef={qrRef} view={view} leaders={leaders} />
       )}
     </div>
   );
@@ -78,15 +122,19 @@ function BoardBody({
   now,
   sessionId,
   qrRef,
+  view,
+  leaders,
 }: {
   board: Board;
   now: number | null;
   sessionId: string;
   qrRef: React.RefObject<JoinQrHandle | null>;
+  view: TvView;
+  leaders: LeadersByCategory | null;
 }) {
   const { session, courts, queue } = board;
   const paused = session.status === "paused";
-  const groups = upNextGroups(queue, 3);
+  const groups = upNextUnits(queue, 3);
   const calling = callingCourts(courts);
   const cols = courts.length <= 1 ? 1 : courts.length <= 4 ? 2 : 3;
   const rows = Math.max(1, Math.ceil(courts.length / cols));
@@ -112,7 +160,12 @@ function BoardBody({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 gap-[1.25em] p-[1.25em]">
+      {view === "leaders" && <LeadersBoard leaders={leaders} />}
+
+      <div
+        className={cn("min-h-0 flex-1 gap-[1.25em] p-[1.25em]", view === "leaders" ? "hidden" : "flex")}
+        data-testid="court-board"
+      >
         {/* Courts */}
         <section
           aria-label="Courts"
@@ -146,18 +199,10 @@ function BoardBody({
           ) : (
             <ol className="mt-[0.5em] flex flex-col gap-[0.75em]">
               {groups.map((g, i) => (
-                <li key={i} className="flex gap-[0.5em]">
+                <li key={i} className="flex gap-[0.5em]" data-testid="up-next-group">
                   <span className="tabular text-[2em] leading-[1.25] font-bold text-ball">{i + 1}</span>
                   <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-[0.75em]">
-                    {g.map((p) => (
-                      <span
-                        key={`${p.position}`}
-                        className="truncate text-[2.5em] leading-[1.15] font-semibold"
-                        data-testid="up-next-name"
-                      >
-                        {p.display_name}
-                      </span>
-                    ))}
+                    {g.map((u) => (u.isStack ? <UpNextStack key={u.position} unit={u} /> : <UpNextName key={u.position} name={u.members[0].display_name} />))}
                   </div>
                 </li>
               ))}
@@ -200,6 +245,120 @@ function BoardBody({
   );
 }
 
+function UpNextName({ name, className }: { name: string; className?: string }) {
+  return (
+    <span className={cn("truncate text-[2.5em] leading-[1.15] font-semibold", className)} data-testid="up-next-name">
+      {name}
+    </span>
+  );
+}
+
+/** A stack in Up next: a pair reads "Ana + Ben 🔗" on one line; a group of 4 fills the foursome. */
+function UpNextStack({ unit }: { unit: QueueUnit }) {
+  const pair = unit.members.length <= 2;
+  return (
+    <div
+      className={cn(
+        "col-span-2 min-w-0 rounded-[0.4em] bg-ball/15 px-[0.4em] ring-1 ring-ball/40",
+        pair ? "flex items-baseline" : "grid grid-cols-2 gap-x-[0.75em]",
+      )}
+      data-testid="up-next-stack"
+      data-stack-size={unit.stackSize ?? unit.members.length}
+      aria-label={`Stack: ${unitLabel(unit)}`}
+    >
+      {unit.members.map((m, i) => (
+        <span key={m.position} className={cn("flex min-w-0 items-baseline", pair && "shrink")}>
+          {pair && i > 0 && <span className="mx-[0.3em] shrink-0 text-[2em] font-bold text-ball">+</span>}
+          <UpNextName name={m.display_name} />
+        </span>
+      ))}
+      <span
+        className={cn("shrink-0 text-[1.75em]", pair ? "ml-[0.3em]" : "col-span-2 -mt-[0.2em] text-[1.25em] font-semibold text-ball")}
+        aria-hidden
+      >
+        {pair ? "🔗" : "🔗 Stack of 4"}
+      </span>
+    </div>
+  );
+}
+
+const TV_TITLES: Record<(typeof TV_CATEGORIES)[number], { title: string; unit: string }> = {
+  wins: { title: "🏆 Most wins", unit: "W–L" },
+  streak: { title: "🔥 Hot streak", unit: "wins in a row" },
+  games: { title: "💪 Iron player", unit: "games" },
+};
+
+/** Full-screen "Today's leaders": top 5 of Most wins, Hot streak and Iron player side by side. */
+function LeadersBoard({ leaders }: { leaders: LeadersByCategory | null }) {
+  return (
+    <section
+      aria-label="Today's leaders"
+      className="flex min-h-0 flex-1 flex-col gap-[1.25em] p-[1.25em] motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-8 motion-safe:duration-500"
+      data-testid="leaders-board"
+    >
+      <h2 className="text-center text-[3.5em] leading-none font-black tracking-wide text-ball">Today&apos;s leaders</h2>
+      <div className="grid min-h-0 flex-1 grid-cols-3 gap-[1.25em]">
+        {TV_CATEGORIES.map((c) => (
+          <LeaderColumn key={c} category={c} rows={topRows(leaders?.[c] ?? [], c, 5)} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function LeaderColumn({ category, rows }: { category: (typeof TV_CATEGORIES)[number]; rows: LeaderRow[] }) {
+  const { title, unit } = TV_TITLES[category];
+  return (
+    <article
+      className="flex min-h-0 min-w-0 flex-col rounded-[0.75em] bg-card px-[1.25em] py-[1em]"
+      data-testid="leader-column"
+      data-category={category}
+    >
+      <h3 className="text-[2.25em] font-black">{title}</h3>
+      <p className="text-[1.25em] font-semibold tracking-widest text-muted-foreground uppercase">{unit}</p>
+      {rows.length === 0 ? (
+        <p className="mt-[1em] text-[2em] text-muted-foreground">No games yet</p>
+      ) : (
+        <ol className="mt-[0.75em] flex flex-col gap-[0.4em]">
+          {rows.map((r) => (
+            <li key={`${r.rank}-${r.display_name}`} className="flex items-baseline gap-[0.5em]" data-testid="leader-row">
+              <span className="tabular w-[1.2em] shrink-0 text-[2.25em] font-bold text-ball">{r.rank}</span>
+              <span className="w-[1.3em] shrink-0 text-[2em]">{medal(r.rank)}</span>
+              <span className="min-w-0 flex-1 truncate text-[2.5em] font-semibold">
+                <span data-testid="leader-name">{r.display_name}</span>
+                {category === "streak" && r.current_streak > 0 && (
+                  <span className="ml-[0.3em] text-[0.6em]" aria-label={`on a ${r.current_streak}-win streak`}>
+                    🔥{r.current_streak}
+                  </span>
+                )}
+              </span>
+              <span className="tabular shrink-0 text-[2.5em] font-bold">{leaderValue(r, category)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </article>
+  );
+}
+
+function EndedLeaders({ rows }: { rows: LeaderRow[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label="Most wins today" className="mt-[1em] w-full max-w-[40em]" data-testid="ended-leaders">
+      <h2 className="text-[2em] font-bold text-ball">🏆 Most wins today</h2>
+      <ol className="mt-[0.5em] flex flex-col gap-[0.3em]">
+        {rows.map((r) => (
+          <li key={`${r.rank}-${r.display_name}`} className="flex items-baseline gap-[0.5em] text-[2.5em] font-semibold" data-testid="leader-row">
+            <span className="w-[1.3em] shrink-0">{medal(r.rank) || r.rank}</span>
+            <span className="min-w-0 flex-1 truncate text-left">{r.display_name}</span>
+            <span className="tabular font-bold">{leaderValue(r, "wins")}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
   const m = court.match;
   const calling = m?.status === "called";
@@ -220,7 +379,17 @@ function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
       <div className="flex items-baseline justify-between gap-[0.5em]">
         <h2 className="truncate text-[1.75em] font-bold tracking-wide uppercase">
           Court {court.label}
-          {court.tag && <span className="ml-[0.5em] text-[0.7em] font-semibold opacity-70">{court.tag}</span>}
+          {court.tag && (
+            <span
+              className={cn(
+                "ml-[0.5em] rounded-full px-[0.5em] py-[0.05em] align-middle text-[0.6em] font-semibold tracking-normal normal-case",
+                calling ? "bg-ink/15" : "bg-muted text-muted-foreground",
+              )}
+              data-testid="court-tag"
+            >
+              {court.tag}
+            </span>
+          )}
         </h2>
         {calling ? (
           <span className="shrink-0 text-[1.75em] font-black tracking-widest">
@@ -293,12 +462,23 @@ function Clock({ now }: { now: number | null }) {
   );
 }
 
-function FullMessage({ title, body, onRetry }: { title: string; body: string; onRetry?: () => void }) {
+function FullMessage({
+  title,
+  body,
+  onRetry,
+  children,
+}: {
+  title: string;
+  body: string;
+  onRetry?: () => void;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-[1em] bg-court p-[2em] text-center text-line">
       <p className="text-[2em] font-bold text-ball">DINQ</p>
       <h1 className="text-[4.5em] leading-tight font-black">{title}</h1>
       <p className="text-[2em] opacity-85">{body}</p>
+      {children}
       {onRetry && (
         <button
           type="button"
