@@ -48,11 +48,14 @@ const base = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionI
 
 export function createAdminApi(f: FetchLike = (...args) => fetch(...args)) {
   return {
-    /** Fill one court, or every free active court when courtId is omitted. */
-    fill: (sessionId: string, courtId?: string) =>
+    /**
+     * Fill one court, or every free active court when courtId is omitted.
+     * shuffle = N commits the N-th best distinct pick (the one fill-preview showed).
+     */
+    fill: (sessionId: string, courtId?: string, shuffle = 0) =>
       call<FillResult>(f, `${base(sessionId)}/fill`, {
         method: "POST",
-        body: JSON.stringify(courtId ? { courtId } : {}),
+        body: JSON.stringify(courtId ? (shuffle > 0 ? { courtId, shuffle } : { courtId }) : {}),
       }),
 
     /** Manual assignment (source 'manual'). 409 when a player is not ready. */
@@ -63,10 +66,12 @@ export function createAdminApi(f: FetchLike = (...args) => fetch(...args)) {
       }),
 
     /** Engine pick without writing. */
-    preview: (sessionId: string, courtId: string) =>
-      call<FillPreview>(f, `${base(sessionId)}/fill-preview?courtId=${encodeURIComponent(courtId)}`, {
-        method: "GET",
-      }),
+    preview: (sessionId: string, courtId: string, shuffle = 0) =>
+      call<FillPreview>(
+        f,
+        `${base(sessionId)}/fill-preview?courtId=${encodeURIComponent(courtId)}${shuffle > 0 ? `&shuffle=${shuffle}` : ""}`,
+        { method: "GET" },
+      ),
 
     /** Rotate the join token. */
     qr: (sessionId: string) => call<QrResult>(f, `${base(sessionId)}/qr`, { method: "POST", body: "{}" }),

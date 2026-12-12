@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { deriveConsoleView } from "./console-view";
+import { deriveConsoleView, describeRequest, filterQueueByTag, LAST_SCORE_MS } from "./console-view";
 import type { ConsoleData, CourtRow, MatchRow, RosterRow, SessionRow } from "./types";
 
 const NOW = Date.parse("2026-12-11T19:00:00Z");
@@ -279,5 +279,226 @@ describe("deriveConsoleView: queue", () => {
   it("marks players who changed their rating", () => {
     const v = deriveConsoleView(data({ roster: [player("a", 1, { rating_changed_at: minsAgo(1) })] }), NOW);
     expect(v.queue[0].players[0].ratingChanged).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2: stacks, requests, disputes, last score, tags, auto-fill
+// ---------------------------------------------------------------------------
+const mp = (matchId: string, playerId: string, team: "A" | "B") => ({
+  match_id: matchId,
+  player_id: playerId,
+  created_at: "",
+  team,
+  checked_in_at: null,
+});
+
+describe("deriveConsoleView: stacks", () => {
+  it("shows an approved pair as one row at its later member's turn, with its stack id", () => {
+    const roster = [player("ana", 20), player("x", 15), player("ben", 10), player("y", 5)];
+    const v = deriveConsoleView(
+      data({
+        roster,
+        stacks: [{ id: "st1", kind: "pair", status: "active" }],
+        stackMembers: [
+          { stack_id: "st1", player_id: "ana" },
+          { stack_id: "st1", player_id: "ben" },
+        ],
+      }),
+      NOW,
+    );
+    expect(v.queue.map((q) => [q.kind, q.players.map((p) => p.id)])).toEqual([
+      ["solo", ["x"]],
+      ["pair", ["ana", "ben"]],
+      ["solo", ["y"]],
+    ]);
+    expect(v.queue[1].stackId).toBe("st1");
+    expect(v.queue[0].stackId).toBeNull();
+    // Stack members can't be dragged as solos.
+    expect(v.assignable.map((p) => p.id)).toEqual(["x", "y"]);
+  });
+
+  it("shows a group of 4 as one row", () => {
+    const ids = ["j", "b", "c", "d"];
+    const v = deriveConsoleView(
+      data({
+        roster: [...ids.map((id, i) => player(id, 30 - i * 5)), player("solo", 40)],
+        stacks: [{ id: "g1", kind: "group", status: "active" }],
+        stackMembers: ids.map((id) => ({ stack_id: "g1", player_id: id })),
+      }),
+      NOW,
+    );
+    expect(v.queue).toHaveLength(2);
+    expect(v.queue[1]).toMatchObject({ kind: "group", stackId: "g1" });
+    expect(v.queue[1].players).toHaveLength(4);
+  });
+});
+
+describe("deriveConsoleView: stack requests", () => {
+  it("derives pending requests from the stacks when staff_stack_requests isn't available", () => {
+    // Queue: ana(#1) x(#2) ben(#3) y(#4)
+    const roster = [player("ana", 20), player("x", 15), player("ben", 10), player("y", 5)];
+    const v = deriveConsoleView(
+      data({
+        roster,
+        stacks: [{ id: "st1", kind: "pair", status: "pending_approval" }],
+        stackMembers: [
+          { stack_id: "st1", player_id: "ana" },
+          { stack_id: "st1", player_id: "ben" },
+        ],
+        stackRequests: null,
+      }),
+      NOW,
+    );
+    // Pending stacks don't change the queue yet.
+    expect(v.queue.map((q) => q.players[0].id)).toEqual(["ana", "x", "ben", "y"]);
+    expect(v.requests).toEqual([
+      { id: "st1", kind: "pair", names: ["ANA", "BEN"], playsAtPosition: 3, playsAtName: "BEN" },
+    ]);
+    expect(describeRequest(v.requests[0])).toBe("Pair: ANA + BEN");
+  });
+
+  it("uses staff_stack_requests rows when present", () => {
+    const v = deriveConsoleView(
+      data({
+        stacks: [{ id: "g1", kind: "group", status: "pending_approval" }],
+        stackRequests: [
+          {
+            id: "g1",
+            kind: "group",
+            members: [
+              { name: "Jess", rating: 3.5, position: 6 },
+              { name: "Ben", rating: 3, position: 2 },
+              { name: "Cy", rating: 3, position: 3 },
+              { name: "Dee", rating: 4, position: 1 },
+            ],
+            playsAtPosition: 6,
+          },
+        ],
+      }),
+      NOW,
+    );
+    expect(v.requests[0]).toMatchObject({ playsAtPosition: 6, playsAtName: "Jess" });
+    expect(describeRequest(v.requests[0])).toBe("Stack of 4: Jess, Ben, Cy, Dee — plays at Jess's turn (#6)");
+  });
+
+  it("falls back to the furthest-back member when the RPC omits playsAtPosition", () => {
+    const v = deriveConsoleView(
+      data({
+        stackRequests: [
+          {
+            id: "p1",
+            kind: "pair",
+            members: [
+              { name: "Ana", rating: 3, position: 2 },
+              { name: "Ben", rating: 3, position: 9 },
+            ],
+            playsAtPosition: null,
+          },
+        ],
+      }),
+      NOW,
+    );
+    expect(v.requests[0]).toMatchObject({ playsAtPosition: 9, playsAtName: "Ben" });
+  });
+});
+
+describe("deriveConsoleView: disputes and scores", () => {
+  const four = ["a", "b", "c", "d"].map((id) => player(id, 1));
+  const players4 = (m: string) => [mp(m, "a", "A"), mp(m, "b", "A"), mp(m, "c", "B"), mp(m, "d", "B")];
+
+  it("lists disputed matches with the reported score and who reported it", () => {
+    const v = deriveConsoleView(
+      data({
+        roster: four,
+        matches: [
+          match("m1", "c2", { status: "disputed", score_a: 11, score_b: 7, reported_by: "a", ended_at: minsAgo(4) }),
+        ],
+        matchPlayers: players4("m1"),
+      }),
+      NOW,
+    );
+    expect(v.disputes).toEqual([
+      {
+        matchId: "m1",
+        courtLabel: "Court 2",
+        teamA: ["A", "B"],
+        teamB: ["C", "D"],
+        scoreA: 11,
+        scoreB: 7,
+        reportedBy: "A",
+        reportedTeam: "A",
+        endedAt: minsAgo(4),
+      },
+    ]);
+    // A dispute never occupies the court.
+    expect(v.courts.find((c) => c.courtId === "c2")?.state).toBe("empty");
+  });
+
+  it("flashes the last score on a court for 3 minutes after the match ends", () => {
+    const recent = match("m1", "c1", {
+      status: "completed",
+      score_a: 11,
+      score_b: 9,
+      ended_at: minsAgo(1),
+      confirmed_by: null,
+    });
+    const old = match("m0", "c1", { status: "completed", score_a: 5, score_b: 11, ended_at: minsAgo(8) });
+    const v = deriveConsoleView(
+      data({ roster: four, matches: [old, recent], matchPlayers: [...players4("m1"), ...players4("m0")] }),
+      NOW,
+    );
+    const c1 = v.courts.find((c) => c.courtId === "c1")!;
+    expect(c1.lastScore).toMatchObject({ matchId: "m1", a: 11, b: 9, teamA: ["A", "B"], confirmed: false });
+    expect(c1.state).toBe("empty");
+
+    const later = deriveConsoleView(
+      data({ roster: four, matches: [old, recent], matchPlayers: players4("m1") }),
+      NOW + LAST_SCORE_MS,
+    );
+    expect(later.courts.find((c) => c.courtId === "c1")!.lastScore).toBeNull();
+  });
+
+  it("ignores completed matches without a score", () => {
+    const v = deriveConsoleView(
+      data({ matches: [match("m1", "c1", { status: "completed", ended_at: minsAgo(1) })] }),
+      NOW,
+    );
+    expect(v.courts[0].lastScore).toBeNull();
+  });
+});
+
+describe("deriveConsoleView: tags and auto-fill", () => {
+  it("lists distinct tags of active courts", () => {
+    const v = deriveConsoleView(
+      data({
+        courts: [court(1), court(2), court(3), court(4, { active: false, default_tag: "Hidden" })],
+        sessionCourts: [
+          { session_id: "s1", court_id: "c1", created_at: "", active: true, tag: "Beginner" },
+          { session_id: "s1", court_id: "c2", created_at: "", active: true, tag: "Competitive 4.0+" },
+          { session_id: "s1", court_id: "c3", created_at: "", active: true, tag: "Beginner" },
+        ],
+      }),
+      NOW,
+    );
+    expect(v.tags).toEqual(["Beginner", "Competitive 4.0+"]);
+  });
+
+  it("filters the queue by court tag: matching or no preference", () => {
+    const v = deriveConsoleView(
+      data({
+        roster: [player("a", 4), player("b", 3), player("c", 2)],
+        tagPrefs: { a: "Beginner", b: null, c: "Competitive 4.0+" },
+      }),
+      NOW,
+    );
+    expect(filterQueueByTag(v.queue, null).map((q) => q.players[0].id)).toEqual(["a", "b", "c"]);
+    expect(filterQueueByTag(v.queue, "beginner").map((q) => q.players[0].id)).toEqual(["a", "b"]);
+    expect(filterQueueByTag(v.queue, "Competitive 4.0+").map((q) => q.players[0].id)).toEqual(["b", "c"]);
+  });
+
+  it("reads auto_fill, defaulting to on", () => {
+    expect(deriveConsoleView(data(), NOW).autoFill).toBe(true);
+    expect(deriveConsoleView(data({ session: { ...session(), auto_fill: false } }), NOW).autoFill).toBe(false);
   });
 });

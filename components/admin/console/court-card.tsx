@@ -26,6 +26,7 @@ export function CourtCard({
   actions,
   paused,
   busy,
+  autoFillOff = false,
 }: {
   court: CourtView;
   /** Players dropped onto this empty court's 4 slots (A1, A2, B1, B2). */
@@ -33,8 +34,11 @@ export function CourtCard({
   actions: CourtActions;
   paused: boolean;
   busy: boolean;
+  /** Auto-fill is off: empty courts wait for the organizer, so they stand out. */
+  autoFillOff?: boolean;
 }) {
   const m = court.match;
+  const waitingOnYou = court.state === "empty" && autoFillOff && !paused;
   const calling = court.state === "calling";
   const callingWalkIn = calling && (m?.callOut.length ?? 0) > 0;
 
@@ -45,7 +49,8 @@ export function CourtCard({
       data-state={court.state}
       className={cn(
         "flex min-h-56 flex-col rounded-xl border-2 p-3 transition-colors",
-        court.state === "empty" && "border-dashed border-border bg-card",
+        court.state === "empty" && !waitingOnYou && "border-dashed border-border bg-card",
+        waitingOnYou && "border-solid border-ball bg-ball/15 shadow-md ring-2 ring-ball/60",
         court.state === "in_play" && "border-court bg-court text-line",
         calling && !callingWalkIn && "border-ball bg-court-2 text-line",
         callingWalkIn && "animate-pulse border-warn bg-ball text-ink motion-reduce:animate-none",
@@ -54,7 +59,11 @@ export function CourtCard({
       <header className="flex items-center gap-2">
         <h3 className="text-lg font-bold">{court.label}</h3>
         {court.tag ? (
-          <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold uppercase dark:bg-white/10">
+          <span
+            className="max-w-[10rem] truncate rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold dark:bg-white/10"
+            data-testid="court-tag"
+            title={`Tag: ${court.tag}`}
+          >
             {court.tag}
           </span>
         ) : null}
@@ -70,11 +79,31 @@ export function CourtCard({
               </button>
             }
           >
-            <MenuItem onSelect={() => actions.endMatch(court)}>End match</MenuItem>
+            <MenuItem onSelect={() => actions.endMatch(court)}>End match…</MenuItem>
             <MenuItem onSelect={() => actions.substitute(court)}>Substitute…</MenuItem>
           </Menu>
         ) : null}
       </header>
+
+      {court.lastScore ? (
+        <p
+          className={cn(
+            "mt-2 flex flex-wrap items-baseline gap-x-2 rounded-lg px-3 py-1.5 text-sm",
+            court.state === "empty" ? "bg-court/10" : "bg-black/15",
+          )}
+          data-testid="last-score"
+          role="status"
+        >
+          <span className="font-semibold">Last game</span>
+          <strong className="text-lg tabular">
+            {court.lastScore.a}–{court.lastScore.b}
+          </strong>
+          <span className="truncate opacity-80">
+            {court.lastScore.teamA.join(" · ")} vs {court.lastScore.teamB.join(" · ")}
+          </span>
+          {!court.lastScore.confirmed ? <span className="text-xs font-semibold opacity-80">awaiting confirm</span> : null}
+        </p>
+      ) : null}
 
       {callingWalkIn ? (
         <p className="mt-2 rounded-lg bg-ink px-3 py-2 text-lg font-bold text-ball" role="status">
@@ -111,7 +140,7 @@ export function CourtCard({
           </footer>
         </>
       ) : (
-        <EmptyCourt court={court} draft={draft} actions={actions} paused={paused} busy={busy} />
+        <EmptyCourt court={court} draft={draft} actions={actions} paused={paused} busy={busy} prominent={waitingOnYou} />
       )}
     </article>
   );
@@ -162,12 +191,14 @@ function EmptyCourt({
   actions,
   paused,
   busy,
+  prominent,
 }: {
   court: CourtView;
   draft: (ConsolePlayer | null)[];
   actions: CourtActions;
   paused: boolean;
   busy: boolean;
+  prominent: boolean;
 }) {
   const filled = draft.filter(Boolean).length;
   return (
@@ -196,7 +227,10 @@ function EmptyCourt({
           <button
             disabled={busy || paused}
             onClick={() => actions.fill(court)}
-            className="h-12 flex-1 rounded-full bg-court text-lg font-bold text-line disabled:opacity-50"
+            className={cn(
+              "h-12 flex-1 rounded-full text-lg font-bold disabled:opacity-50",
+              prominent ? "bg-ball text-ink shadow" : "bg-court text-line",
+            )}
             title={paused ? "Resume the session to fill courts" : undefined}
           >
             Fill court

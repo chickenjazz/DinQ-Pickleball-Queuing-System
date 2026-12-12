@@ -1,7 +1,7 @@
 import { buildUnits, type Candidate, type Stack } from "@/lib/matchmaking";
 import { epochMs } from "@/lib/time";
 
-import type { ConsoleData, PlayerStatus, RosterRow } from "./types";
+import type { ConsoleData, MatchRow, PlayerStatus, RosterRow } from "./types";
 
 /**
  * Pure view model for the live console (DESIGN §4.2).
@@ -31,6 +31,8 @@ export interface ConsolePlayer {
   breakMs: number | null;
   /** Break timeout ran out and the "Still here?" prompt is showing. */
   idlePrompted: boolean;
+  /** session_players.court_tag_pref (null = any court). */
+  tagPref: string | null;
 }
 
 export interface SlotPlayer extends ConsolePlayer {
@@ -55,12 +57,50 @@ export interface CourtMatchView {
   hasWalkIn: boolean;
 }
 
+/** The score of the match that just ended on a court, flashed on its card. */
+export interface LastScore {
+  matchId: string;
+  a: number;
+  b: number;
+  teamA: string[];
+  teamB: string[];
+  confirmed: boolean;
+  endedAt: string;
+}
+
 export interface CourtView {
   courtId: string;
   label: string;
   tag: string | null;
   state: CourtState;
   match: CourtMatchView | null;
+  /** Set for LAST_SCORE_MS after a match with a score ends here. */
+  lastScore: LastScore | null;
+}
+
+/** A stack waiting for the organizer (requests tray, DESIGN §4.2). */
+export interface StackRequestView {
+  id: string;
+  kind: "group" | "pair";
+  names: string[];
+  /** Queue position the stack would take: its latest member's turn. */
+  playsAtPosition: number | null;
+  /** The member whose turn the stack plays at. */
+  playsAtName: string | null;
+}
+
+/** A disputed match for the disputes tray (F16). */
+export interface DisputeView {
+  matchId: string;
+  courtLabel: string;
+  teamA: string[];
+  teamB: string[];
+  /** The reported score (null when none was reported). */
+  scoreA: number | null;
+  scoreB: number | null;
+  reportedBy: string | null;
+  reportedTeam: "A" | "B" | null;
+  endedAt: string | null;
 }
 
 export interface QueueEntry {
@@ -73,6 +113,8 @@ export interface QueueEntry {
   waitMs: number;
   /** Every member is ready; a paused stack keeps its place but is skipped. */
   eligible: boolean;
+  /** The stack's id for pair / group rows (Disband). */
+  stackId: string | null;
   /** Names of members on break, for a paused stack. */
   waitingOn: string[];
 }
@@ -87,7 +129,18 @@ export interface ConsoleView {
   counts: { queued: number; onBreak: number; onCourt: number; left: number };
   /** Head of the queue, the default substitute. */
   queueHead: ConsolePlayer | null;
+  /** Stacks waiting for approval, oldest first. */
+  requests: StackRequestView[];
+  /** Disputed matches, oldest first. */
+  disputes: DisputeView[];
+  /** Distinct tags of the session's active courts (queue tag filter). */
+  tags: string[];
+  /** sessions.auto_fill (default on). */
+  autoFill: boolean;
 }
+
+/** How long a court card shows the score of the match that just ended. */
+export const LAST_SCORE_MS = 3 * 60_000;
 
 // Microsecond-precise, so ties within a millisecond sort like the database (lib/time).
 const ms = (iso: string | null | undefined): number | null => (iso ? epochMs(iso) : null);
@@ -97,7 +150,7 @@ export function rosterRating(r: Pick<RosterRow, "self_rating" | "dupr_rating">):
   return v == null ? null : Number(v);
 }
 
-function toPlayer(r: RosterRow, now: number): ConsolePlayer {
+function toPlayer(r: RosterRow, now: number, tagPref?: string | null): ConsolePlayer {
   const wait = ms(r.wait_since);
   const brk = ms(r.break_started_at);
   return {
@@ -112,14 +165,39 @@ function toPlayer(r: RosterRow, now: number): ConsolePlayer {
     waitMs: wait == null ? 0 : Math.max(0, now - wait),
     breakMs: r.status === "break" && brk != null ? Math.max(0, now - brk) : null,
     idlePrompted: r.status === "break" && r.idle_prompted_at != null,
+    tagPref: tagPref ?? null,
   };
+}
+
+/** Requests-tray line: "Stack of 4: Jess, Ben, Cy, Dee — plays at Jess's turn (#6)" / "Pair: Ana + Ben". */
+export function describeRequest(r: StackRequestView): string {
+  if (r.kind === "pair") return `Pair: ${r.names.join(" + ")}`;
+  const turn =
+    r.playsAtName && r.playsAtPosition != null
+      ? ` — plays at ${r.playsAtName}'s turn (#${r.playsAtPosition})`
+      : r.playsAtPosition != null
+        ? ` — plays at #${r.playsAtPosition}`
+        : "";
+  return `Stack of ${r.names.length}: ${r.names.join(", ")}${turn}`;
+}
+
+/**
+ * Queue rows that fit a court tag: every member either prefers that tag or has
+ * no preference. null = no filter.
+ */
+export function filterQueueByTag(queue: QueueEntry[], tag: string | null): QueueEntry[] {
+  if (!tag) return queue;
+  const t = tag.trim().toLowerCase();
+  return queue.filter((e) => e.players.every((p) => p.tagPref == null || p.tagPref.trim().toLowerCase() === t));
 }
 
 export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
   const { session } = data;
   const roster = data.roster.filter((r) => r.kicked_at == null);
+  const prefs = data.tagPrefs ?? {};
   const players = new Map<string, ConsolePlayer>();
-  for (const r of roster) players.set(r.player_id, toPlayer(r, now));
+  for (const r of roster) players.set(r.player_id, toPlayer(r, now, prefs[r.player_id]));
+  const nameOf = (id: string) => players.get(id)?.name ?? "Unknown";
 
   // --- Courts -------------------------------------------------------------
   const sc = new Map(data.sessionCourts.map((s) => [s.court_id, s]));
@@ -129,13 +207,38 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
     .sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label));
 
   const activeMatches = data.matches.filter((m) => m.status === "called" || m.status === "in_progress");
+  const teamNames = (matchId: string, team: "A" | "B") =>
+    data.matchPlayers
+      .filter((mp) => mp.match_id === matchId && mp.team === team)
+      .map((mp) => nameOf(mp.player_id))
+      .sort((a, b) => a.localeCompare(b));
+  const lastScoreFor = (courtId: string): LastScore | null => {
+    let best: MatchRow | null = null;
+    for (const m of data.matches) {
+      if (m.court_id !== courtId || m.status !== "completed" || m.score_a == null || m.score_b == null) continue;
+      const ended = ms(m.ended_at);
+      if (ended == null || now - ended > LAST_SCORE_MS) continue;
+      if (!best || ended > (ms(best.ended_at) ?? 0)) best = m;
+    }
+    if (!best) return null;
+    return {
+      matchId: best.id,
+      a: best.score_a!,
+      b: best.score_b!,
+      teamA: teamNames(best.id, "A"),
+      teamB: teamNames(best.id, "B"),
+      confirmed: best.confirmed_by != null,
+      endedAt: best.ended_at!,
+    };
+  };
   const inMatch = new Set<string>();
   const checkinMs = session.checkin_seconds * 1000;
 
   const courts: CourtView[] = courtRows.map((c) => {
     const m = activeMatches.find((x) => x.court_id === c.id);
     const tag = sc.get(c.id)?.tag ?? c.default_tag ?? null;
-    if (!m) return { courtId: c.id, label: c.label, tag, state: "empty", match: null };
+    const lastScore = lastScoreFor(c.id);
+    if (!m) return { courtId: c.id, label: c.label, tag, state: "empty", match: null, lastScore };
 
     const calledAt = ms(m.called_at) ?? now;
     const slots: SlotPlayer[] = data.matchPlayers
@@ -154,6 +257,7 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
           waitMs: 0,
           breakMs: null,
           idlePrompted: false,
+          tagPref: null,
         };
         return { ...base, team: (mp.team === "B" ? "B" : "A") as SlotPlayer["team"], checkedIn: mp.checked_in_at != null };
       })
@@ -184,7 +288,7 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
       callOut: calling ? slots.filter((s) => s.isWalkIn && !s.checkedIn).map((s) => s.name) : [],
       hasWalkIn: slots.some((s) => s.isWalkIn),
     };
-    return { courtId: c.id, label: c.label, tag, state: calling ? "calling" : "in_play", match };
+    return { courtId: c.id, label: c.label, tag, state: calling ? "calling" : "in_play", match, lastScore };
   });
 
   // --- Queue (engine unit rules) -------------------------------------------
@@ -211,9 +315,15 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
     }));
 
   const { all } = buildUnits(candidates, stacks, null);
+  // Stack rows list members in the order they joined (creator first), like the request.
+  const joinIdx = new Map(data.stackMembers.map((m, i) => [`${m.stack_id}|${m.player_id}`, i] as const));
+  const memberIdx = new Map<string, number>();
+  for (const [k, i] of joinIdx) memberIdx.set(k.slice(k.indexOf("|") + 1), i);
+  const joinOrder = (id: string) => memberIdx.get(id) ?? Number.MAX_SAFE_INTEGER;
   const queue: QueueEntry[] = [];
   for (const u of all) {
-    const members = u.memberIds.map((id) => players.get(id)).filter((p): p is ConsolePlayer => !!p);
+    const ordered = u.kind === "solo" ? u.memberIds : [...u.memberIds].sort((a, b) => joinOrder(a) - joinOrder(b));
+    const members = ordered.map((id) => players.get(id)).filter((p): p is ConsolePlayer => !!p);
     // A solo on break is listed under "On break", not in the line.
     if (u.kind === "solo" && members[0]?.status !== "ready") continue;
     if (!members.some((p) => p.status === "ready")) continue;
@@ -224,6 +334,7 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
       players: members,
       waitMs: Math.max(0, now - u.waitSince),
       eligible: u.eligible,
+      stackId: u.kind === "solo" ? null : u.id.slice(u.id.indexOf(":") + 1),
       waitingOn: members.filter((p) => p.status !== "ready").map((p) => p.name),
     });
   }
@@ -237,7 +348,77 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
     .filter((q) => q.kind === "solo" && q.eligible)
     .map((q) => q.players[0]);
 
+  // --- Stack requests ----------------------------------------------------------
+  const soloPosition = new Map<string, number>();
+  for (const q of queue) if (q.kind === "solo") soloPosition.set(q.players[0].id, q.position);
+  const pendingIds = data.stacks.filter((s) => s.status === "pending_approval").map((s) => s.id);
+  let requests: StackRequestView[];
+  if (data.stackRequests) {
+    requests = data.stackRequests.map((r) => {
+      // The stack plays at its latest member's turn: the member furthest back.
+      const at = r.members.reduce<(typeof r.members)[number] | null>(
+        (acc, m) => (m.position != null && (acc?.position == null || m.position > acc.position) ? m : acc),
+        null,
+      );
+      return {
+        id: r.id,
+        kind: r.kind,
+        names: r.members.map((m) => m.name),
+        playsAtPosition: r.playsAtPosition ?? at?.position ?? null,
+        playsAtName:
+          (r.playsAtPosition != null ? r.members.find((m) => m.position === r.playsAtPosition)?.name : at?.name) ?? null,
+      };
+    });
+  } else {
+    // Fallback until staff_stack_requests ships: derive from the pending stacks.
+    requests = pendingIds.map((id) => {
+      const stack = data.stacks.find((s) => s.id === id)!;
+      const memberIds = data.stackMembers.filter((m) => m.stack_id === id).map((m) => m.player_id);
+      const ranked = memberIds
+        .map((pid) => ({ pid, pos: soloPosition.get(pid) ?? null }))
+        .filter((x) => x.pos != null) as { pid: string; pos: number }[];
+      const latest = ranked.sort((a, b) => b.pos - a.pos)[0] ?? null;
+      return {
+        id,
+        kind: stack.kind,
+        names: memberIds.map(nameOf),
+        playsAtPosition: latest?.pos ?? null,
+        playsAtName: latest ? nameOf(latest.pid) : null,
+      };
+    });
+  }
+
+  // --- Disputes ----------------------------------------------------------------
+  const labelOf = new Map(data.courts.map((c) => [c.id, c.label]));
+  const disputes: DisputeView[] = data.matches
+    .filter((m) => m.status === "disputed")
+    .sort((a, b) => (ms(a.ended_at) ?? 0) - (ms(b.ended_at) ?? 0))
+    .map((m) => {
+      const reporterTeam = m.reported_by
+        ? (data.matchPlayers.find((mp) => mp.match_id === m.id && mp.player_id === m.reported_by)?.team ?? null)
+        : null;
+      return {
+        matchId: m.id,
+        courtLabel: labelOf.get(m.court_id) ?? "Court",
+        teamA: teamNames(m.id, "A"),
+        teamB: teamNames(m.id, "B"),
+        scoreA: m.score_a,
+        scoreB: m.score_b,
+        reportedBy: m.reported_by ? nameOf(m.reported_by) : null,
+        reportedTeam: reporterTeam === "A" || reporterTeam === "B" ? reporterTeam : null,
+        endedAt: m.ended_at,
+      };
+    });
+
+  const tags = [...new Set(courts.map((c) => c.tag?.trim()).filter((t): t is string => !!t))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+
   return {
+    requests,
+    disputes,
+    tags,
+    autoFill: session.auto_fill ?? true,
     courts,
     queue,
     onBreak,

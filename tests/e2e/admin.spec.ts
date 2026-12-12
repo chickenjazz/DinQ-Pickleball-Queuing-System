@@ -42,13 +42,17 @@ const SERVICE_KEY = env.SUPABASE_SERVICE_ROLE_KEY;
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, isMobile: false, hasTouch: true });
 test.skip(!SUPABASE_URL || !SERVICE_KEY, "Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (.env.local)");
 
-const stamp = Date.now().toString(36);
-const EMAIL = `organizer-e2e-${stamp}@example.com`;
+// Minted in beforeAll: with fullyParallel a worker can run this file's
+// beforeAll more than once while the module (and any top-level value) is cached.
+let stamp = "";
+let EMAIL = "";
 let admin: SupabaseClient;
 let venueId: string;
 let sessionId: string | null = null;
 
 test.beforeAll(async () => {
+  stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  EMAIL = `organizer-e2e-${stamp}@example.com`;
   admin = createClient(SUPABASE_URL!, SERVICE_KEY!, { auth: { persistSession: false } });
   const { data: u, error: ue } = await admin.auth.admin.createUser({ email: EMAIL, email_confirm: true });
   if (ue) throw ue;
@@ -196,7 +200,8 @@ test("organizer runs a session end to end", async ({ page }) => {
 
   // --- Audit log ------------------------------------------------------------
   await page.getByRole("link", { name: "Audit log" }).click();
-  await expect(page.getByRole("heading", { name: /Audit log/ })).toBeVisible();
+  // First visit compiles the audit route on a cold dev server.
+  await expect(page.getByRole("heading", { name: /Audit log/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("cell", { name: "Match ended early" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Walk-in added" })).toHaveCount(4);
 });

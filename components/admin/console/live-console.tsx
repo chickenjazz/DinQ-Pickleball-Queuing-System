@@ -17,7 +17,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { createAdminApi } from "@/lib/admin/api";
-import { deriveConsoleView, type ConsolePlayer, type CourtView } from "@/lib/admin/console-view";
+import {
+  describeRequest,
+  deriveConsoleView,
+  type ConsolePlayer,
+  type CourtView,
+  type DisputeView,
+  type QueueEntry,
+  type StackRequestView,
+} from "@/lib/admin/console-view";
 import { loadConsole, setSessionStatus, staffRpc } from "@/lib/admin/data";
 import { errorMessage } from "@/lib/admin/format";
 import { PRESET_LABELS } from "@/lib/admin/setup";
@@ -29,9 +37,13 @@ import { StatusBadge } from "../status-badge";
 import { ClaimCodeDialog } from "./claim-code";
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
 import { CourtCard, type CourtActions } from "./court-card";
+import { DisputesTray } from "./disputes-tray";
+import { EndMatchDialog } from "./end-match-dialog";
 import { FillDialog } from "./fill-dialog";
 import { QrDialog } from "./qr-dialog";
 import { QueuePanel, type QueueActions } from "./queue-panel";
+import { RequestsTray } from "./requests-tray";
+import { SettingsSheet } from "./settings-sheet";
 import { SubstituteDialog } from "./substitute-dialog";
 import { WalkInDialog } from "./walk-in-dialog";
 
@@ -54,6 +66,8 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [fillCourt, setFillCourt] = useState<{ id: string; label: string } | null>(null);
   const [subCourt, setSubCourt] = useState<CourtView | null>(null);
+  const [endCourt, setEndCourt] = useState<CourtView | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [claim, setClaim] = useState<{ name: string; code: string } | null>(null);
@@ -175,13 +189,7 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         d[slot] = null;
         return { ...prev, [courtId]: d };
       }),
-    endMatch: (c) =>
-      setConfirm({
-        title: `End the match on ${c.label}?`,
-        body: "No score is recorded. The players go back to the front of the queue.",
-        confirmLabel: "End match",
-        onConfirm: () => run(() => staffRpc.endMatch(sb, c.match!.id), { success: `${c.label} is free`, fill: true }),
-      }),
+    endMatch: (c) => setEndCourt(c),
     substitute: (c) => setSubCourt(c),
     checkIn: (matchId, p) => void run(() => staffRpc.checkIn(sb, matchId, p.id), { success: `${p.name} checked in` }),
   };
@@ -204,6 +212,45 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         onConfirm: () => run(() => staffRpc.kick(sb, sessionId, p.id), { success: `${p.name} was removed`, fill: true }),
       }),
     showClaimCode: (p) => p.claimCode && setClaim({ name: p.name, code: p.claimCode }),
+    disbandStack: (e: QueueEntry) =>
+      setConfirm({
+        title: e.kind === "pair" ? `Unstack ${e.players.map((p) => p.name).join(" + ")}?` : "Disband this stack?",
+        body:
+          e.kind === "pair"
+            ? "Both go back in the queue as solo players."
+            : "Everyone goes back in the queue with their own wait.",
+        confirmLabel: "Disband",
+        danger: true,
+        onConfirm: () => run(() => staffRpc.disbandStack(sb, e.stackId!), { success: "Stack disbanded" }),
+      }),
+  };
+
+  const requestActions = {
+    approve: (r: StackRequestView) =>
+      void run(() => staffRpc.approveStack(sb, r.id), {
+        success: r.kind === "pair" ? `${r.names.join(" + ")} approved` : "Stack approved",
+      }),
+    decline: (r: StackRequestView) =>
+      setConfirm({
+        title: "Decline this request?",
+        body: describeRequest(r),
+        confirmLabel: "Decline",
+        danger: true,
+        onConfirm: () => run(() => staffRpc.declineStack(sb, r.id), { success: "Request declined" }),
+      }),
+  };
+
+  const disputeActions = {
+    resolve: (d: DisputeView, a: number, b: number) =>
+      run(() => staffRpc.resolveDispute(sb, d.matchId, a, b), { success: `Score set to ${a}–${b}` }),
+    void: (d: DisputeView) =>
+      setConfirm({
+        title: `Void the ${d.courtLabel} result?`,
+        body: "The match won't count for anyone's stats. Players and courts aren't affected.",
+        confirmLabel: "Void result",
+        danger: true,
+        onConfirm: () => run(() => staffRpc.voidMatch(sb, d.matchId), { success: "Result voided" }),
+      }),
   };
 
   const sensors = useSensors(
@@ -272,6 +319,13 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         </span>
         <div className="ml-auto flex flex-wrap gap-2">
           <HeaderButton onClick={() => setQrOpen(true)}>Show join QR</HeaderButton>
+          <HeaderButton onClick={() => setSettingsOpen(true)}>⚙ Settings</HeaderButton>
+          <Link
+            href={`/admin/sessions/${sessionId}/kiosk`}
+            className="inline-flex h-12 items-center rounded-full border px-4 font-medium"
+          >
+            Kiosk mode
+          </Link>
           {paused ? (
             <HeaderButton
               disabled={busy}
@@ -330,6 +384,26 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         </p>
       ) : null}
 
+      {!view.autoFill && !paused ? (
+        <p
+          className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-ball bg-ball/15 px-4 py-2 font-medium"
+          role="status"
+          data-testid="auto-fill-off"
+        >
+          Auto-fill off — approve each court
+          <button className="ml-auto text-sm underline" onClick={() => setSettingsOpen(true)}>
+            Change
+          </button>
+        </p>
+      ) : null}
+
+      <DisputesTray
+        disputes={view.disputes}
+        busy={busy}
+        onResolve={disputeActions.resolve}
+        onVoid={disputeActions.void}
+      />
+
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <section aria-label="Courts" className="grid content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {view.courts.length === 0 ? (
@@ -345,11 +419,18 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
                 actions={courtActions}
                 paused={paused}
                 busy={busy}
+                autoFillOff={!view.autoFill}
               />
             ))
           )}
         </section>
         <div className="flex flex-col lg:sticky lg:top-4 lg:h-[calc(100dvh-10rem)] lg:self-start">
+          <RequestsTray
+            requests={view.requests}
+            busy={busy}
+            onApprove={requestActions.approve}
+            onDecline={requestActions.decline}
+          />
           <QueuePanel view={view} emptyCourts={emptyCourts} actions={queueActions} />
         </div>
       </div>
@@ -371,6 +452,17 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
           void reload();
         }}
       />
+      <EndMatchDialog
+        court={endCourt}
+        onClose={() => setEndCourt(null)}
+        onEnd={async (c, score) => {
+          // Errors surface inside the dialog; success frees the court and refills.
+          await staffRpc.endMatch(sb, c.match!.id, score?.a, score?.b);
+          toast.success(score ? `${c.label}: ${score.a}–${score.b}` : `${c.label} is free`);
+          void autoFill().finally(() => void reload());
+        }}
+      />
+      <SettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} data={data} sb={sb} onSaved={() => void reload()} />
       <SubstituteDialog
         court={subCourt}
         candidates={view.assignable}

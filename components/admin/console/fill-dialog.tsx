@@ -9,7 +9,8 @@ import type { FillPreview, PreviewPlayer } from "@/lib/admin/types";
 
 /**
  * [Fill court]: GET fill-preview → show the engine's pick and why → [Accept] = POST /fill {courtId}.
- * [Shuffle] is phase 2 and hidden.
+ * [Shuffle] asks for the next-best distinct pick (shuffle=1, 2, …); [Accept]
+ * then commits that same pick with POST /fill { courtId, shuffle }.
  */
 export function FillDialog({
   court,
@@ -27,29 +28,38 @@ export function FillDialog({
   const [preview, setPreview] = useState<FillPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [shuffle, setShuffle] = useState(0);
+  const [courtSeen, setCourtSeen] = useState(court);
+  // A newly opened court starts again from the engine's best pick.
+  if (court !== courtSeen) {
+    setCourtSeen(court);
+    setShuffle(0);
+  }
 
   useEffect(() => {
     if (!court) return;
     let cancelled = false;
-    // Reset for the newly opened court before fetching its preview.
+    // Reset before fetching the preview for this court / shuffle step.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreview(null);
     setError(null);
     api
-      .preview(sessionId, court.id)
+      .preview(sessionId, court.id, shuffle)
       .then((p) => !cancelled && setPreview(p))
       .catch((e) => !cancelled && setError(errorMessage(e)));
     return () => {
       cancelled = true;
     };
-  }, [api, court, sessionId]);
+  }, [api, court, sessionId, shuffle]);
+
+  const noMore = shuffle > 0 && preview != null && !preview.pick;
 
   async function accept() {
     if (!court) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await api.fill(sessionId, court.id);
+      const res = await api.fill(sessionId, court.id, shuffle);
       const filled = res.filled.find((f) => f.courtId === court.id) ?? res.filled[0];
       if (filled) {
         onFilled(`${court.label} called`);
@@ -74,12 +84,23 @@ export function FillDialog({
           <div className="h-32 animate-pulse rounded-xl bg-muted" aria-label="Loading the engine's pick" />
         ) : null}
 
-        {preview && !preview.pick ? (
+        {preview && !preview.pick && !noMore ? (
           <p className="rounded-lg bg-muted p-4 text-base">Waiting for players: fewer than 4 are ready.</p>
+        ) : null}
+        {noMore ? (
+          <p className="rounded-lg bg-muted p-4 text-base">
+            No other good pick right now.{" "}
+            <button className="font-semibold underline" onClick={() => setShuffle(0)}>
+              Back to the best pick
+            </button>
+          </p>
         ) : null}
 
         {preview?.pick ? (
-          <div className="flex flex-col gap-3" data-testid="fill-preview">
+          <div className="flex flex-col gap-3" data-testid="fill-preview" data-shuffle={shuffle}>
+            {shuffle > 0 ? (
+              <p className="text-sm font-semibold text-muted-foreground">Option {shuffle + 1}</p>
+            ) : null}
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-xl bg-court p-4 text-line">
               <Team players={preview.pick.teamA} />
               <span className="text-sm font-bold opacity-80">vs</span>
@@ -102,7 +123,16 @@ export function FillDialog({
           <button className="h-12 rounded-full border px-5 font-medium" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          {preview?.pick || error ? (
+          {preview?.pick ? (
+            <button
+              className="h-12 rounded-full border-2 border-court px-5 font-semibold disabled:opacity-60"
+              onClick={() => setShuffle((n) => n + 1)}
+              disabled={busy}
+            >
+              Shuffle
+            </button>
+          ) : null}
+          {preview?.pick || (error && shuffle === 0) ? (
             <button
               className="h-12 rounded-full bg-ball px-6 text-lg font-bold text-ink disabled:opacity-60"
               onClick={accept}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,8 @@ import { errorMessage } from "@/lib/admin/format";
 import {
   defaultSessionForm,
   formFromSession,
-  PRESET_LABELS,
+  selectPreset,
+  setWeight,
   validateSessionForm,
   type SessionForm,
 } from "@/lib/admin/setup";
@@ -19,9 +20,8 @@ import type { CourtRow } from "@/lib/admin/types";
 import { cn } from "@/lib/utils";
 
 import { useStaff } from "./admin-gate";
+import { CourtTagInput, PresetPicker, Section, Segmented, Toggle, WeightsEditor } from "./controls";
 import { useCurrentVenue } from "./venue-picker";
-
-const TAG_SUGGESTIONS = ["beginner", "intermediate", "competitive"];
 
 /** Session setup (DESIGN §4.1). Creates a draft, or edits one; [Start session] takes it live. */
 export function SessionSetup({ sessionId }: { sessionId?: string }) {
@@ -192,60 +192,34 @@ export function SessionSetup({ sessionId }: { sessionId?: string }) {
           </button>
         </div>
         {form.activeCourtIds.length > 0 ? (
-          <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <datalist id="court-tags">
-              {TAG_SUGGESTIONS.map((t) => (
-                <option key={t} value={t} />
-              ))}
-            </datalist>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" aria-label="Court tags">
             {activeCourts
               .filter((c) => form.activeCourtIds.includes(c.id))
               .map((c) => (
-                <label key={c.id} className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-                  <span className="w-20 shrink-0 font-medium">{c.label}</span>
-                  <Input
-                    list="court-tags"
-                    aria-label={`${c.label} tag`}
-                    placeholder="Tag (optional)"
-                    value={form.courtTags[c.id] ?? ""}
-                    onChange={(e) => set("courtTags", { ...form.courtTags, [c.id]: e.target.value })}
-                    className="h-10"
-                  />
-                </label>
+                <CourtTagInput
+                  key={c.id}
+                  label={c.label}
+                  value={form.courtTags[c.id] ?? ""}
+                  onChange={(v) => set("courtTags", { ...form.courtTags, [c.id]: v })}
+                />
               ))}
           </div>
         ) : null}
+        <div className="mt-2">
+          <Toggle
+            label="Auto-fill courts"
+            hint="Free courts call the next players on their own. Off: you approve every court."
+            checked={form.autoFill}
+            onChange={(v) => set("autoFill", v)}
+          />
+        </div>
       </Section>
 
       <Section title="Matching preset">
-        <div className="grid gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Matching preset">
-          {(Object.keys(PRESET_LABELS) as SessionForm["preset"][]).map((p) => (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={form.preset === p}
-              key={p}
-              onClick={() => set("preset", p)}
-              className={cn(
-                "rounded-xl border-2 p-3 text-left",
-                form.preset === p ? "border-court bg-court/10" : "border-border bg-card",
-              )}
-            >
-              <span className="block text-lg font-semibold">{PRESET_LABELS[p].label}</span>
-              <span className="block text-sm text-muted-foreground">{PRESET_LABELS[p].hint}</span>
-            </button>
-          ))}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={false}
-            disabled
-            className="rounded-xl border-2 border-dashed p-3 text-left opacity-60"
-          >
-            <span className="block text-lg font-semibold">Custom</span>
-            <span className="block text-sm text-muted-foreground">Sliders · phase 2</span>
-          </button>
-        </div>
+        <PresetPicker value={form.preset} onChange={(p) => setForm(selectPreset(form, p))} />
+        {form.preset === "custom" ? (
+          <WeightsEditor weights={form.weights} onChange={(k, v) => setForm(setWeight(form, k, v))} />
+        ) : null}
       </Section>
 
       <div className="grid gap-6 md:grid-cols-2">
@@ -302,7 +276,7 @@ export function SessionSetup({ sessionId }: { sessionId?: string }) {
               onChange={(v) => set("leaderboardVisibility", v as SessionForm["leaderboardVisibility"])}
             />
             <Toggle
-              label="Rotate leaderboard on the TV"
+              label="TV shows leaderboard"
               checked={form.tvRotateLeaderboard}
               disabled={form.leaderboardVisibility !== "on"}
               onChange={(v) => set("tvRotateLeaderboard", v)}
@@ -335,85 +309,5 @@ export function SessionSetup({ sessionId }: { sessionId?: string }) {
         </button>
       </div>
     </form>
-  );
-}
-
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-xl font-semibold">{title}</h2>
-      {hint ? <p className="-mt-1 text-sm text-muted-foreground">{hint}</p> : null}
-      {children}
-    </section>
-  );
-}
-
-function Segmented({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex w-fit rounded-full border bg-card p-1">
-      {options.map((o) => (
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
-          key={o.value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "h-10 rounded-full px-5 font-semibold",
-            value === o.value ? "bg-court text-line" : "text-muted-foreground",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Toggle({
-  label,
-  checked,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className="flex min-h-12 items-center gap-3 text-left disabled:opacity-50"
-    >
-      <span
-        className={cn(
-          "relative inline-flex h-7 w-12 shrink-0 rounded-full transition-colors",
-          checked ? "bg-court" : "bg-border",
-        )}
-      >
-        <span
-          className={cn(
-            "absolute top-1 size-5 rounded-full bg-white shadow transition-transform",
-            checked ? "translate-x-6" : "translate-x-1",
-          )}
-        />
-      </span>
-      <span className="text-base">{label}</span>
-    </button>
   );
 }

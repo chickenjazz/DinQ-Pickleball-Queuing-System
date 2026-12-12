@@ -1,6 +1,6 @@
-import { PRESETS } from "@/lib/matchmaking";
+import { PRESETS, resolveWeights, type Weights } from "@/lib/matchmaking";
 
-import type { CourtRow, MatchingPreset, SessionRow } from "./types";
+import type { CourtRow, MatchingPreset, SessionWithP2 } from "./types";
 
 /** Session setup form (DESIGN §4.1). */
 export interface SessionForm {
@@ -9,7 +9,9 @@ export interface SessionForm {
   activeCourtIds: string[];
   /** Per-court tag for this session ("" = no tag). */
   courtTags: Record<string, string>;
-  preset: Exclude<MatchingPreset, "custom">;
+  preset: MatchingPreset;
+  /** Weights saved with the session: the preset's, or the Custom sliders. */
+  weights: Weights;
   checkinSeconds: number;
   /** null = break timeout off. */
   breakTimeoutMinutes: number | null;
@@ -17,13 +19,57 @@ export interface SessionForm {
   autoApprovePairs: boolean;
   leaderboardVisibility: "on" | "off" | "staff";
   tvRotateLeaderboard: boolean;
+  /** sessions.auto_fill: free courts fill on their own (F16a). */
+  autoFill: boolean;
 }
 
-export const PRESET_LABELS: Record<SessionForm["preset"], { label: string; hint: string }> = {
+export const PRESET_LABELS: Record<MatchingPreset, { label: string; hint: string }> = {
   fair: { label: "Fair", hint: "Longest wait plays next; mixes partners" },
   balanced: { label: "Balanced", hint: "Even teams and similar levels on court" },
   social: { label: "Social", hint: "New partners and opponents every game" },
+  custom: { label: "Custom", hint: "Set each weight yourself" },
 };
+
+export const WEIGHT_KEYS = ["wait", "balance", "spread", "partner", "opponent", "sitout", "games"] as const;
+export type WeightKey = (typeof WEIGHT_KEYS)[number];
+
+export const WEIGHT_LABELS: Record<WeightKey, { label: string; hint: string }> = {
+  wait: { label: "Wait time", hint: "Longest-waiting players first" },
+  balance: { label: "Even teams", hint: "Team averages close together" },
+  spread: { label: "Similar levels", hint: "Small skill range on one court" },
+  partner: { label: "New partners", hint: "Avoid repeat partners" },
+  opponent: { label: "New opponents", hint: "Avoid repeat opponents" },
+  sitout: { label: "No double sit-outs", hint: "Nobody passed over twice" },
+  games: { label: "Even games played", hint: "Fewer games plays sooner" },
+};
+
+export const WEIGHT_MIN = 0;
+export const WEIGHT_MAX = 10;
+
+/** Quick chips for court tags (DESIGN §4.1). */
+export const TAG_CHIPS = ["Beginner", "Intermediate", "Competitive 4.0+"] as const;
+
+const clampWeight = (v: number) => Math.min(WEIGHT_MAX, Math.max(WEIGHT_MIN, Math.round(v * 2) / 2));
+
+/** Weights for a preset choice: the preset's own, or clamped Custom sliders. */
+export function weightsFor(preset: MatchingPreset, custom?: Partial<Weights>): Weights {
+  if (preset !== "custom") return { ...PRESETS[preset] };
+  const w = resolveWeights("custom", custom);
+  return Object.fromEntries(WEIGHT_KEYS.map((k) => [k, clampWeight(w[k])])) as unknown as Weights;
+}
+
+/**
+ * Switching preset in the form. Picking Custom starts the sliders from the
+ * preset that was selected (DESIGN §4.1); picking a named preset resets them.
+ */
+export function selectPreset(f: SessionForm, preset: MatchingPreset): SessionForm {
+  if (preset === f.preset) return f;
+  return { ...f, preset, weights: preset === "custom" ? weightsFor("custom", f.weights) : weightsFor(preset) };
+}
+
+export function setWeight(f: SessionForm, key: WeightKey, value: number): SessionForm {
+  return { ...f, preset: "custom", weights: { ...f.weights, [key]: clampWeight(value) } };
+}
 
 export function defaultSessionForm(courts: CourtRow[], now = new Date()): SessionForm {
   const day = now.toLocaleDateString("en-US", { weekday: "long" });
@@ -33,17 +79,19 @@ export function defaultSessionForm(courts: CourtRow[], now = new Date()): Sessio
     activeCourtIds: active.map((c) => c.id),
     courtTags: Object.fromEntries(active.map((c) => [c.id, c.default_tag ?? ""])),
     preset: "fair",
+    weights: weightsFor("fair"),
     checkinSeconds: 120,
     breakTimeoutMinutes: 45,
     stacksEnabled: true,
     autoApprovePairs: false,
     leaderboardVisibility: "on",
     tvRotateLeaderboard: true,
+    autoFill: true,
   };
 }
 
 export function formFromSession(
-  s: SessionRow,
+  s: SessionWithP2,
   courts: CourtRow[],
   sessionCourts: { court_id: string; active: boolean; tag: string | null }[],
 ): SessionForm {
@@ -53,7 +101,8 @@ export function formFromSession(
     name: s.name ?? "",
     activeCourtIds: venueActive.filter((c) => sc.get(c.id)?.active ?? sessionCourts.length === 0).map((c) => c.id),
     courtTags: Object.fromEntries(venueActive.map((c) => [c.id, sc.get(c.id)?.tag ?? c.default_tag ?? ""])),
-    preset: s.preset === "custom" ? "fair" : s.preset,
+    preset: s.preset,
+    weights: weightsFor(s.preset, (s.weights ?? {}) as Partial<Weights>),
     checkinSeconds: s.checkin_seconds,
     breakTimeoutMinutes: s.break_timeout_minutes,
     stacksEnabled: s.stacks_enabled,
@@ -62,6 +111,7 @@ export function formFromSession(
       ? (s.leaderboard_visibility as SessionForm["leaderboardVisibility"])
       : "on",
     tvRotateLeaderboard: s.tv_rotate_leaderboard,
+    autoFill: s.auto_fill ?? true,
   };
 }
 
@@ -85,14 +135,15 @@ export function sessionColumns(f: SessionForm) {
   return {
     name: f.name.trim(),
     preset: f.preset,
-    // Snapshot of the preset's weights, as SCHEMA §3 describes.
-    weights: { ...PRESETS[f.preset] },
+    // Snapshot of the preset's weights (SCHEMA §3), or the Custom sliders.
+    weights: { ...weightsFor(f.preset, f.weights) },
     checkin_seconds: f.checkinSeconds,
     break_timeout_minutes: f.breakTimeoutMinutes,
     stacks_enabled: f.stacksEnabled,
     auto_approve_pairs: f.autoApprovePairs,
     leaderboard_visibility: f.leaderboardVisibility,
     tv_rotate_leaderboard: f.tvRotateLeaderboard,
+    auto_fill: f.autoFill,
   };
 }
 

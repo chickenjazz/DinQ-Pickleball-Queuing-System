@@ -4,7 +4,7 @@ import { useDraggable } from "@dnd-kit/core";
 import { GripVertical, MoreVertical, Search } from "lucide-react";
 import { useState } from "react";
 
-import type { ConsolePlayer, ConsoleView, QueueEntry } from "@/lib/admin/console-view";
+import { filterQueueByTag, type ConsolePlayer, type ConsoleView, type QueueEntry } from "@/lib/admin/console-view";
 import { formatRating, formatWait } from "@/lib/admin/format";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +18,7 @@ export interface QueueActions {
   markLeft: (p: ConsolePlayer) => void;
   kick: (p: ConsolePlayer) => void;
   showClaimCode: (p: ConsolePlayer) => void;
+  disbandStack: (entry: QueueEntry) => void;
 }
 
 /**
@@ -35,9 +36,12 @@ export function QueuePanel({
 }) {
   const [q, setQ] = useState("");
   const [breakOpen, setBreakOpen] = useState(false);
+  const [tag, setTag] = useState<string | null>(null);
+  const activeTag = tag && view.tags.includes(tag) ? tag : null;
   const needle = q.trim().toLowerCase();
   const match = (p: ConsolePlayer) => !needle || p.name.toLowerCase().includes(needle);
-  const queue = needle ? view.queue.filter((e) => e.players.some(match)) : view.queue;
+  const tagged = filterQueueByTag(view.queue, activeTag);
+  const queue = needle ? tagged.filter((e) => e.players.some(match)) : tagged;
   const onBreak = view.onBreak.filter(match);
   const assignable = new Set(view.assignable.map((p) => p.id));
 
@@ -66,13 +70,33 @@ export function QueuePanel({
             className="h-10 w-full rounded-lg border bg-background pr-3 pl-9 text-base"
           />
         </label>
+        {view.tags.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Filter by court tag">
+            {[null, ...view.tags].map((t) => (
+              <button
+                key={t ?? "__all"}
+                role="radio"
+                aria-checked={activeTag === t}
+                onClick={() => setTag(t)}
+                className={cn(
+                  "h-8 rounded-full border px-3 text-sm font-medium",
+                  activeTag === t ? "border-court bg-court text-line" : "bg-background",
+                )}
+              >
+                {t ?? "All courts"}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {view.queue.length === 0 ? (
           <p className="p-6 text-center text-muted-foreground">Everyone&apos;s playing 🎾</p>
         ) : queue.length === 0 ? (
-          <p className="p-6 text-center text-muted-foreground">No one matches “{q}”.</p>
+          <p className="p-6 text-center text-muted-foreground">
+            {needle ? <>No one matches “{q}”.</> : <>No one is waiting for {activeTag} courts.</>}
+          </p>
         ) : (
           <ol aria-label="Players in line" className="divide-y">
             {queue.map((e) => (
@@ -179,13 +203,14 @@ function QueueRow({
           ) : null}
         </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span aria-hidden>🔗</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="stack-row">
+          {entry.kind === "group" ? <span aria-label="stack">🔗</span> : null}
           <span className="truncate font-medium">
             {entry.kind === "group"
-              ? `Group: ${entry.players[0]?.name ?? ""}+${entry.players.length - 1}`
+              ? entry.players.map((p) => p.name).join(", ")
               : entry.players.map((p) => p.name).join(" + ")}
           </span>
+          {entry.kind === "pair" ? <span aria-label="pair">🔗</span> : null}
           {entry.waitingOn.length ? (
             <span className="truncate text-xs text-warn">Waiting on {entry.waitingOn.join(", ")}</span>
           ) : null}
@@ -196,7 +221,19 @@ function QueueRow({
       {solo ? (
         <PlayerMenu player={solo} actions={actions} emptyCourts={draggable ? emptyCourts : []} />
       ) : (
-        <span className="w-10" />
+        <Menu
+          label={`Actions for ${entry.players.map((p) => p.name).join(" + ")}`}
+          trigger={
+            <button className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-muted">
+              <MoreVertical className="size-5" />
+            </button>
+          }
+        >
+          <MenuLabel>{entry.kind === "pair" ? "Pair" : `Stack of ${entry.players.length}`}</MenuLabel>
+          <MenuItem danger onSelect={() => actions.disbandStack(entry)}>
+            Disband
+          </MenuItem>
+        </Menu>
       )}
     </li>
   );

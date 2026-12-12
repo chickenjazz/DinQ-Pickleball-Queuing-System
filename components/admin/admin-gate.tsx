@@ -30,7 +30,16 @@ export function useStaff(): StaffCtx {
  * This is a UX gate only: every read and write below it goes through RLS and the
  * staff checks inside the RPCs.
  */
-export function AdminGate({ children, wide }: { children: ReactNode; wide?: boolean }) {
+export function AdminGate({
+  children,
+  wide,
+  bare,
+}: {
+  children: ReactNode;
+  wide?: boolean;
+  /** Staff content renders without the green header bar (kiosk mode). */
+  bare?: boolean;
+}) {
   const sb = useMemo(() => createClient(), []);
   const [ctx, setCtx] = useState<StaffContext | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,9 +108,13 @@ export function AdminGate({ children, wide }: { children: ReactNode; wide?: bool
 
   return (
     <Ctx value={{ ...ctx, sb, refresh }}>
-      <AdminShell email={ctx.email} onSignOut={signOut} wide={wide}>
-        {children}
-      </AdminShell>
+      {bare ? (
+        children
+      ) : (
+        <AdminShell email={ctx.email} onSignOut={signOut} wide={wide}>
+          {children}
+        </AdminShell>
+      )}
     </Ctx>
   );
 }
