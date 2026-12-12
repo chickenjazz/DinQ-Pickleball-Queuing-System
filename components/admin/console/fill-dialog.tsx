@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Net, TeamSide } from "@/components/ui/team";
 import type { AdminApi } from "@/lib/admin/api";
 import { errorMessage, formatRating } from "@/lib/admin/format";
 import type { FillPreview, PreviewPlayer } from "@/lib/admin/types";
@@ -101,10 +102,14 @@ export function FillDialog({
             {shuffle > 0 ? (
               <p className="text-sm font-semibold text-muted-foreground">Option {shuffle + 1}</p>
             ) : null}
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-xl bg-court p-4 text-line">
-              <Team players={preview.pick.teamA} />
-              <span className="text-sm font-bold opacity-80">vs</span>
-              <Team players={preview.pick.teamB} />
+            <div className="grid grid-cols-[1fr_auto_1fr] overflow-hidden rounded-xl">
+              <TeamSide team="A" className="p-3">
+                <Team players={preview.pick.teamA} />
+              </TeamSide>
+              <Net orientation="vertical" className="text-foreground" />
+              <TeamSide team="B" edge="right" className="p-3">
+                <Team players={preview.pick.teamB} />
+              </TeamSide>
             </div>
             <p className="text-base">
               <span className="font-semibold">Why: </span>
@@ -153,7 +158,7 @@ function Team({ players }: { players: PreviewPlayer[] }) {
       {players.map((p) => (
         <li key={p.id} className="flex items-baseline justify-between gap-2">
           <span className="truncate text-lg font-semibold">{p.name}</span>
-          <span className="text-sm opacity-80 tabular">{formatRating(p.rating)}</span>
+          <span className="text-sm text-muted-foreground tabular">{formatRating(p.rating)}</span>
         </li>
       ))}
     </ul>
