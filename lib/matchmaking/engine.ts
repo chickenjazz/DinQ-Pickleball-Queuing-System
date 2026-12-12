@@ -31,9 +31,27 @@ interface Option {
  * Returns null when no legal foursome can be formed from eligible units.
  */
 export function pickMatch(input: EngineInput): MatchPick | null {
+  return run(input, 1)[0] ?? null;
+}
+
+/**
+ * The top `k` distinct foursomes for one court, best first (Fill preview
+ * "Shuffle"). Every pick honours the same hard rules as pickMatch — the same
+ * anchor (longest-waiting unit that can complete a court), strict sit-outs
+ * (when any option keeps them, options that pass a sit-out over are dropped),
+ * stacks intact and pairs on one team — and each foursome appears once, with
+ * its best team split. rankPicks(input, 1)[0] is exactly pickMatch(input).
+ * Pass k = Infinity for every legal foursome.
+ */
+export function rankPicks(input: EngineInput, k: number): MatchPick[] {
+  if (!(k >= 1)) return [];
+  return run(input, k);
+}
+
+function run(input: EngineInput, k: number): MatchPick[] {
   const weights = resolveWeights(input.preset ?? 'fair', input.weights);
   const { eligible } = buildUnits(input.candidates, input.stacks, input.courtTag);
-  if (eligible.length === 0) return null;
+  if (eligible.length === 0) return [];
 
   const byId = new Map<PlayerId, Candidate>();
   for (const c of input.candidates) byId.set(c.playerId, c);
@@ -53,46 +71,69 @@ export function pickMatch(input: EngineInput): MatchPick | null {
   // order anchors instead, so a court never idles while a legal fill exists.
   let best: Option | null = null;
   let window: Unit[] = [];
+  let ranked: Option[] = [];
   let anchorIdx = 0;
   let optionsEvaluated = 0;
   for (; anchorIdx < eligible.length && !best; anchorIdx++) {
+    const top: TopOptions | undefined = k > 1 ? { legal: new Map(), all: new Map() } : undefined;
     let options: number;
-    ({ best, window, options } = fillFrom(eligible, anchorIdx, n, ctx));
+    ({ best, window, options } = fillFrom(eligible, anchorIdx, n, ctx, top));
     optionsEvaluated += options;
+    if (best && top) {
+      ranked = [...(top.legal.size ? top.legal : top.all).values()].sort(compareOptions).slice(0, k);
+    }
   }
-  if (!best) return null;
+  if (!best) return [];
   anchorIdx--;
+  if (k <= 1) ranked = [best];
+
   const anchor = eligible[anchorIdx];
   const skipped = eligible.slice(0, anchorIdx);
-
-  const picked = new Set(best.units.flatMap((u) => u.memberIds));
   const gamesOf = (u: Unit) => unitGames(u, byId);
-  const passedOverIds = [...skipped, ...window]
-    .filter(
-      (u) =>
-        !best!.units.includes(u) &&
-        best!.units.some((v) => v.waitSince > u.waitSince && gamesOf(v) >= gamesOf(u)),
-    )
-    .flatMap((u) => u.memberIds)
-    .filter((id) => !picked.has(id))
-    .sort();
+  const windowPlayers = window.reduce((s, u) => s + u.memberIds.length, anchor.memberIds.length);
 
-  // Present the anchor's team as team A.
-  let { teamA, teamB } = best;
-  if (!teamA.includes(anchor.memberIds[0])) [teamA, teamB] = [teamB, teamA];
+  return ranked.map((o) => {
+    const picked = new Set(o.units.flatMap((u) => u.memberIds));
+    const passedOverIds = [...skipped, ...window]
+      .filter(
+        (u) => !o.units.includes(u) && o.units.some((v) => v.waitSince > u.waitSince && gamesOf(v) >= gamesOf(u)),
+      )
+      .flatMap((u) => u.memberIds)
+      .filter((id) => !picked.has(id))
+      .sort();
 
-  return {
-    teamA,
-    teamB,
-    unitIds: best.units.map((u) => u.id),
-    score: best.score,
-    explanation: explain(anchor, skipped, teamA, teamB, best, ctx),
-    anchorUnitId: anchor.id,
-    breakdown: best.breakdown,
-    passedOverIds,
-    windowPlayers: window.reduce((s, u) => s + u.memberIds.length, anchor.memberIds.length),
-    optionsEvaluated,
-  };
+    // Present the anchor's team as team A.
+    let { teamA, teamB } = o;
+    if (!teamA.includes(anchor.memberIds[0])) [teamA, teamB] = [teamB, teamA];
+
+    return {
+      teamA,
+      teamB,
+      unitIds: o.units.map((u) => u.id),
+      score: o.score,
+      explanation: explain(anchor, skipped, teamA, teamB, o, ctx),
+      anchorUnitId: anchor.id,
+      breakdown: o.breakdown,
+      passedOverIds,
+      windowPlayers,
+      optionsEvaluated,
+    };
+  });
+}
+
+/** Best first: higher score, then more total wait, then the deterministic key (the order consider() keeps). */
+function compareOptions(a: Option, b: Option): number {
+  if (Math.abs(a.score - b.score) > EPS) return b.score - a.score;
+  if (a.totalWait !== b.totalWait) return b.totalWait - a.totalWait;
+  const ka = optionKey(a);
+  const kb = optionKey(b);
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
+/** Per-foursome best options (keyed by sorted player ids), collected only when ranking. */
+interface TopOptions {
+  legal: Map<string, Option>;
+  all: Map<string, Option>;
 }
 
 interface Ctx {
@@ -153,6 +194,7 @@ function fillFrom(
   anchorIdx: number,
   n: number,
   ctx: Ctx,
+  top?: TopOptions,
 ): { best: Option | null; window: Unit[]; options: number } {
   const anchor = eligible[anchorIdx];
   const window: Unit[] = [];
@@ -310,6 +352,7 @@ function fillFrom(
       if (fresh || !anyFresh) valid.push(s);
     }
 
+    const fourKey = top ? [ids[m[0]], ids[m[1]], ids[m[2]], ids[m[3]]].sort().join(',') : '';
     for (const s of valid) {
       const [a0, a1, b0, b1] = SPLITS[s].map((x) => m[x]);
       const teamGap = Math.abs((rating[a0] + rating[a1]) / 2 - (rating[b0] + rating[b1]) / 2);
@@ -343,6 +386,10 @@ function fillFrom(
       };
       best = consider(best, score, totalWait, make);
       if (legal) bestLegal = consider(bestLegal, score, totalWait, make);
+      if (top) {
+        top.all.set(fourKey, consider(top.all.get(fourKey) ?? null, score, totalWait, make)!);
+        if (legal) top.legal.set(fourKey, consider(top.legal.get(fourKey) ?? null, score, totalWait, make)!);
+      }
     }
   };
 

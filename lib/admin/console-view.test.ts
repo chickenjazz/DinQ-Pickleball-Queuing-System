@@ -18,6 +18,7 @@ function session(over: Partial<SessionRow> = {}): SessionRow {
     checkin_seconds: 120,
     stacks_enabled: true,
     auto_approve_pairs: false,
+    auto_fill: true,
     leaderboard_visibility: "on",
     tv_rotate_leaderboard: true,
     break_timeout_minutes: 45,
@@ -83,6 +84,8 @@ function match(id: string, courtId: string, over: Partial<MatchRow> = {}): Match
     score_b: null,
     reported_by: null,
     confirmed_by: null,
+    confirmed_at: null,
+    confirmed_via: null,
     ...over,
   };
 }

@@ -97,14 +97,14 @@ isOneToOne: false
                   ]
                 },"matches": {
                   Row: {
-                    "called_at": string,"confirmed_by": string | null,"court_id": string,"created_at": string,"ended_at": string | null,"engine_score": number | null,"id": string,"reported_by": string | null,"score_a": number | null,"score_b": number | null,"session_id": string,"source": string,"started_at": string | null,"status": Database["public"]['Enums']["match_status"]
+                    "called_at": string,"confirmed_at": string | null,"confirmed_by": string | null,"confirmed_via": string | null,"court_id": string,"created_at": string,"ended_at": string | null,"engine_score": number | null,"id": string,"reported_by": string | null,"score_a": number | null,"score_b": number | null,"session_id": string,"source": string,"started_at": string | null,"status": Database["public"]['Enums']["match_status"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "called_at"?: string,"confirmed_by"?: string | null,"court_id": string,"created_at"?: string,"ended_at"?: string | null,"engine_score"?: number | null,"id"?: string,"reported_by"?: string | null,"score_a"?: number | null,"score_b"?: number | null,"session_id": string,"source"?: string,"started_at"?: string | null,"status"?: Database["public"]['Enums']["match_status"]
+                    "called_at"?: string,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"confirmed_via"?: string | null,"court_id": string,"created_at"?: string,"ended_at"?: string | null,"engine_score"?: number | null,"id"?: string,"reported_by"?: string | null,"score_a"?: number | null,"score_b"?: number | null,"session_id": string,"source"?: string,"started_at"?: string | null,"status"?: Database["public"]['Enums']["match_status"]
                   }
                   Update: {
-                    "called_at"?: string,"confirmed_by"?: string | null,"court_id"?: string,"created_at"?: string,"ended_at"?: string | null,"engine_score"?: number | null,"id"?: string,"reported_by"?: string | null,"score_a"?: number | null,"score_b"?: number | null,"session_id"?: string,"source"?: string,"started_at"?: string | null,"status"?: Database["public"]['Enums']["match_status"]
+                    "called_at"?: string,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"confirmed_via"?: string | null,"court_id"?: string,"created_at"?: string,"ended_at"?: string | null,"engine_score"?: number | null,"id"?: string,"reported_by"?: string | null,"score_a"?: number | null,"score_b"?: number | null,"session_id"?: string,"source"?: string,"started_at"?: string | null,"status"?: Database["public"]['Enums']["match_status"]
                   }
                   Relationships: [
                     {
@@ -259,14 +259,14 @@ isOneToOne: false
                   ]
                 },"sessions": {
                   Row: {
-                    "auto_approve_pairs": boolean,"avg_game_seconds": number,"break_timeout_minutes": number | null,"checkin_seconds": number,"created_at": string,"ended_at": string | null,"id": string,"leaderboard_visibility": string,"name": string | null,"paused_at": string | null,"preset": Database["public"]['Enums']["matching_preset"],"stacks_enabled": boolean,"started_at": string | null,"status": Database["public"]['Enums']["session_status"],"tv_rotate_leaderboard": boolean,"venue_id": string,"weights": NonNullable<Json>
+                    "auto_approve_pairs": boolean,"auto_fill": boolean,"avg_game_seconds": number,"break_timeout_minutes": number | null,"checkin_seconds": number,"created_at": string,"ended_at": string | null,"id": string,"leaderboard_visibility": string,"name": string | null,"paused_at": string | null,"preset": Database["public"]['Enums']["matching_preset"],"stacks_enabled": boolean,"started_at": string | null,"status": Database["public"]['Enums']["session_status"],"tv_rotate_leaderboard": boolean,"venue_id": string,"weights": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "auto_approve_pairs"?: boolean,"avg_game_seconds"?: number,"break_timeout_minutes"?: number | null,"checkin_seconds"?: number,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"leaderboard_visibility"?: string,"name"?: string | null,"paused_at"?: string | null,"preset"?: Database["public"]['Enums']["matching_preset"],"stacks_enabled"?: boolean,"started_at"?: string | null,"status"?: Database["public"]['Enums']["session_status"],"tv_rotate_leaderboard"?: boolean,"venue_id": string,"weights"?: NonNullable<Json>
+                    "auto_approve_pairs"?: boolean,"auto_fill"?: boolean,"avg_game_seconds"?: number,"break_timeout_minutes"?: number | null,"checkin_seconds"?: number,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"leaderboard_visibility"?: string,"name"?: string | null,"paused_at"?: string | null,"preset"?: Database["public"]['Enums']["matching_preset"],"stacks_enabled"?: boolean,"started_at"?: string | null,"status"?: Database["public"]['Enums']["session_status"],"tv_rotate_leaderboard"?: boolean,"venue_id": string,"weights"?: NonNullable<Json>
                   }
                   Update: {
-                    "auto_approve_pairs"?: boolean,"avg_game_seconds"?: number,"break_timeout_minutes"?: number | null,"checkin_seconds"?: number,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"leaderboard_visibility"?: string,"name"?: string | null,"paused_at"?: string | null,"preset"?: Database["public"]['Enums']["matching_preset"],"stacks_enabled"?: boolean,"started_at"?: string | null,"status"?: Database["public"]['Enums']["session_status"],"tv_rotate_leaderboard"?: boolean,"venue_id"?: string,"weights"?: NonNullable<Json>
+                    "auto_approve_pairs"?: boolean,"auto_fill"?: boolean,"avg_game_seconds"?: number,"break_timeout_minutes"?: number | null,"checkin_seconds"?: number,"created_at"?: string,"ended_at"?: string | null,"id"?: string,"leaderboard_visibility"?: string,"name"?: string | null,"paused_at"?: string | null,"preset"?: Database["public"]['Enums']["matching_preset"],"stacks_enabled"?: boolean,"started_at"?: string | null,"status"?: Database["public"]['Enums']["session_status"],"tv_rotate_leaderboard"?: boolean,"venue_id"?: string,"weights"?: NonNullable<Json>
                   }
                   Relationships: [
                     {
@@ -430,7 +430,9 @@ isOneToOne: false
             "assign_court":
 { Args: { "court": string,"engine_score"?: number,"passed_over"?: (string)[],"picks": Json,"session": string,"source"?: string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -459,7 +461,9 @@ isOneToOne: false
 "check_in":
 { Args: { "match": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -508,7 +512,9 @@ isOneToOne: false
 "confirm_score":
 { Args: { "agree": boolean,"match": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -575,7 +581,9 @@ isOneToOne: false
 "decline_call":
 { Args: { "match": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -621,6 +629,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"get_my_stacks":
+{ Args: { "session": string }; Returns: Json
+                           },
 "get_session_leaderboard":
 { Args: { "category"?: string,"session": string }; Returns: {
               "current_streak": number,"display_name": string,"distinct_partners": number,"games": number,"is_me": boolean,"is_walk_in": boolean,"longest_streak": number,"losses": number,"point_diff": number,"rank": number,"win_pct": number,"wins": number
@@ -709,7 +720,9 @@ isOneToOne: false
 "report_score":
 { Args: { "a": number,"b": number,"match": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -739,6 +752,9 @@ isOneToOne: false
                            },
 "session_venue":
 { Args: { "session": string }; Returns: string
+                           },
+"set_my_court_tag_pref":
+{ Args: { "session": string,"tag": string }; Returns: string
                            },
 "set_my_status":
 { Args: { "session": string,"status": Database["public"]['Enums']["player_status"] }; Returns: {
@@ -795,7 +811,9 @@ isOneToOne: false
 "staff_check_in":
 { Args: { "match": string,"player": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -860,7 +878,9 @@ isOneToOne: false
 "staff_end_match":
 { Args: { "a"?: number,"b"?: number,"match": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -929,6 +949,31 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"staff_resolve_dispute":
+{ Args: { "a": number,"b": number,"match": string }; Returns: {
+              "called_at": string,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"confirmed_via": string | null,
+"court_id": string,
+"created_at": string,
+"ended_at": string | null,
+"engine_score": number | null,
+"id": string,
+"reported_by": string | null,
+"score_a": number | null,
+"score_b": number | null,
+"session_id": string,
+"source": string,
+"started_at": string | null,
+"status": Database["public"]['Enums']["match_status"]
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "matches"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "staff_session_roster":
 { Args: { "session": string }; Returns: {
               "added_by_staff": boolean,"break_started_at": string,"claim_code": string,"claimed": boolean,"display_name": string,"dupr_rating": number,"games_played": number,"idle_prompted_at": string,"is_walk_in": boolean,"joined_at": string,"kicked_at": string,"left_at": string,"no_show_count": number,"player_id": string,"rating_changed_at": string,"self_rating": number,"sit_outs_in_a_row": number,"status": Database["public"]['Enums']["player_status"],"wait_since": string
@@ -960,10 +1005,15 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"staff_stack_requests":
+{ Args: { "session": string }; Returns: Json
+                           },
 "staff_substitute":
 { Args: { "in_player"?: string,"match": string,"out_player": string,"out_status"?: Database["public"]['Enums']["player_status"] }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,
@@ -986,7 +1036,34 @@ isOneToOne: false
 "staff_undo_last":
 { Args: { "session": string }; Returns: {
               "called_at": string,
+"confirmed_at": string | null,
 "confirmed_by": string | null,
+"confirmed_via": string | null,
+"court_id": string,
+"created_at": string,
+"ended_at": string | null,
+"engine_score": number | null,
+"id": string,
+"reported_by": string | null,
+"score_a": number | null,
+"score_b": number | null,
+"session_id": string,
+"source": string,
+"started_at": string | null,
+"status": Database["public"]['Enums']["match_status"]
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "matches"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"staff_void_match":
+{ Args: { "match": string }; Returns: {
+              "called_at": string,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"confirmed_via": string | null,
 "court_id": string,
 "created_at": string,
 "ended_at": string | null,

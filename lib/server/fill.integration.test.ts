@@ -13,7 +13,8 @@ vi.mock("server-only", () => ({}));
 
 import type { Database } from "@/lib/supabase/database.types";
 
-import { fillCourt, fillFreeCourts } from "./fill";
+import { loadEngineInput } from "./engine-io";
+import { AUTO_FILL_OFF, countFreeCourts, fillCourt, fillFreeCourts, pickWithShuffle } from "./fill";
 
 const enabled = !!process.env.SUPABASE_DB_URL;
 if (enabled && existsSync(".env.local")) {
@@ -32,6 +33,7 @@ function parseEnv(path: string): Record<string, string> {
 
 const createdVenues: string[] = [];
 const createdPlayers: string[] = [];
+const createdUsers: string[] = [];
 
 function admin(): SupabaseClient<Database> {
   return createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
@@ -105,7 +107,24 @@ afterAll(async () => {
     await ok(db.from("venues").delete().in("id", createdVenues).select("id"));
   }
   if (createdPlayers.length) await ok(db.from("players").delete().in("id", createdPlayers).select("id"));
+  for (const id of createdUsers) await db.auth.admin.deleteUser(id);
 });
+
+/** Give a seeded player a real login and return a client signed in as them. */
+async function signInAs(db: SupabaseClient<Database>, playerId: string) {
+  const email = `p2-server-it-${playerId.slice(0, 8)}-${Date.now()}@test.local`;
+  const password = "p2-server-it-pass";
+  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !data.user) throw new Error(error?.message ?? "createUser failed");
+  createdUsers.push(data.user.id);
+  await ok(db.from("players").update({ auth_user_id: data.user.id }).eq("id", playerId).select("id"));
+  const client = createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const signIn = await client.auth.signInWithPassword({ email, password });
+  if (signIn.error) throw new Error(signIn.error.message);
+  return client;
+}
 
 describe.skipIf(!enabled)("fill integration (local Supabase)", () => {
   it("fills 2 courts from 8 players with 8 distinct players", async () => {
@@ -216,5 +235,68 @@ describe.skipIf(!enabled)("fill integration (local Supabase)", () => {
     await ok(db.from("sessions").update({ status: "paused" }).eq("id", s.sessionId).select("id"));
     const r = await fillFreeCourts(s.sessionId, db);
     expect(r).toEqual({ filled: [], skipped: [{ courtId: s.courtIds[0], reason: "session is paused" }] });
+  });
+
+  it("phase 2: report_score frees the court at once and the next fill takes it", async () => {
+    const db = admin();
+    const s = await seedSession(db, "p2-report", 1, 8);
+    const first = await fillFreeCourts(s.sessionId, db);
+    expect(first.filled).toHaveLength(1);
+    const m1 = first.filled[0];
+    for (const pid of [...m1.teamA, ...m1.teamB]) await ok(db.rpc("staff_check_in", { match: m1.matchId, player: pid }));
+
+    const player = await signInAs(db, m1.teamA[0]);
+    const reported = await ok(player.rpc("report_score", { match: m1.matchId, a: 11, b: 6 }));
+    expect(reported).toMatchObject({ status: "completed", score_a: 11, score_b: 6, confirmed_by: null });
+
+    // Court free, the four players back in the queue right away.
+    expect(await activeAssignments(db, s.sessionId)).toHaveLength(0);
+    const back = await ok(
+      db.from("session_players").select("status, games_played").eq("session_id", s.sessionId).in("player_id", [...m1.teamA, ...m1.teamB]),
+    );
+    expect(back.every((x) => x.status === "ready" && x.games_played === 1)).toBe(true);
+
+    // The caller POSTs /fill next: the court refills with the four who were waiting.
+    const next = await fillFreeCourts(s.sessionId, db);
+    expect(next.filled.map((f) => f.courtId)).toEqual([s.courtIds[0]]);
+    const waited = s.playerIds.filter((p) => ![...m1.teamA, ...m1.teamB].includes(p));
+    expect([...next.filled[0].teamA, ...next.filled[0].teamB].sort()).toEqual(waited.sort());
+
+    // Unconfirmed: not on the leaderboard yet; the other team confirms → it counts.
+    const lb = await ok(db.rpc("get_session_leaderboard", { session: s.sessionId, category: "games" }).select());
+    expect(lb).toHaveLength(0);
+    const opponent = await signInAs(db, m1.teamB[0]);
+    await ok(opponent.rpc("confirm_score", { match: m1.matchId, agree: true }));
+    const lb2 = await ok(db.rpc("get_session_leaderboard", { session: s.sessionId, category: "games" }).select());
+    expect(lb2).toHaveLength(4);
+  });
+
+  it("phase 2: auto_fill off — automatic fills skip, an explicit court fill still works", async () => {
+    const db = admin();
+    const s = await seedSession(db, "p2-autofill", 2, 8);
+    await ok(db.from("sessions").update({ auto_fill: false }).eq("id", s.sessionId).select("id"));
+
+    expect(await fillFreeCourts(s.sessionId, db)).toEqual({
+      filled: [],
+      skipped: s.courtIds.map((courtId) => ({ courtId, reason: AUTO_FILL_OFF })),
+    });
+    expect(await activeAssignments(db, s.sessionId)).toHaveLength(0);
+
+    const accepted = await fillCourt(s.sessionId, s.courtIds[1], db);
+    expect(accepted.ok).toBe(true);
+    expect(await activeAssignments(db, s.sessionId)).toHaveLength(1);
+  });
+
+  it("phase 2: fillCourt(shuffle = 2) commits the pick fill-preview showed for shuffle=2", async () => {
+    const db = admin();
+    const s = await seedSession(db, "p2-shuffle", 1, 10);
+    const { input } = await loadEngineInput(s.sessionId, s.courtIds[0], db, await countFreeCourts(s.sessionId, s.courtIds[0], db));
+    const preview = pickWithShuffle(input, 2, true)!;
+    const best = pickWithShuffle(input, 0)!;
+    expect(preview.index).toBe(2);
+    expect([...preview.pick.teamA, ...preview.pick.teamB].sort()).not.toEqual([...best.pick.teamA, ...best.pick.teamB].sort());
+
+    const r = await fillCourt(s.sessionId, s.courtIds[0], db, undefined, 2);
+    expect(r).toMatchObject({ ok: true, teamA: preview.pick.teamA, teamB: preview.pick.teamB });
   });
 });
