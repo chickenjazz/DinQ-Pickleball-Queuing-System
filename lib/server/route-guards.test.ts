@@ -54,7 +54,12 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@/lib/server/fill", () => ({ fillCourt, fillFreeCourts, countFreeCourts: async () => 1 }));
+vi.mock("@/lib/server/fill", async (orig) => ({
+  ...(await orig<typeof import("./fill")>()),
+  fillCourt,
+  fillFreeCourts,
+  countFreeCourts: async () => 1,
+}));
 
 vi.mock("@/lib/server/engine-io", async (orig) => ({
   ...(await orig<typeof import("./engine-io")>()),
@@ -135,7 +140,23 @@ describe("staff happy paths", () => {
       filled: [{ courtId: COURT, matchId: "m1", teamA: [P[0], P[1]], teamB: [P[2], P[3]], explanation: "x" }],
       skipped: [],
     });
-    expect(fillCourt).toHaveBeenCalledWith(SESSION, COURT);
+    expect(fillCourt).toHaveBeenCalledWith(SESSION, COURT, undefined, undefined, 0);
+  });
+
+  it("fill with courtId + shuffle commits that alternative", async () => {
+    asStaff();
+    const res = await fill(post(`/api/sessions/${SESSION}/fill`, { courtId: COURT, shuffle: 2 }), ctx());
+    expect(res.status).toBe(200);
+    expect(fillCourt).toHaveBeenCalledWith(SESSION, COURT, undefined, undefined, 2);
+  });
+
+  it("fill validates shuffle", async () => {
+    asStaff();
+    for (const body of [{ courtId: COURT, shuffle: -1 }, { courtId: COURT, shuffle: 1.5 }, { courtId: COURT, shuffle: "1" }, { shuffle: 1 }]) {
+      expect((await fill(post(`/api/sessions/${SESSION}/fill`, body), ctx())).status).toBe(400);
+    }
+    expect(fillCourt).not.toHaveBeenCalled();
+    expect(fillFreeCourts).not.toHaveBeenCalled();
   });
 
   it("fill without courtId fills every free court", async () => {
@@ -188,7 +209,33 @@ describe("staff happy paths", () => {
     expect((await preview(get(`/api/sessions/${SESSION}/fill-preview`), ctx())).status).toBe(400);
     engineInput.mockResolvedValueOnce({ input: { candidates: [], now: Date.now() }, sessionStatus: "live", venueId: VENUE });
     const res = await preview(get(`/api/sessions/${SESSION}/fill-preview?courtId=${COURT}`), ctx());
-    expect(await res.json()).toEqual({ pick: null });
+    expect(await res.json()).toEqual({ pick: null, shuffle: 0, alternatives: 0 });
+  });
+
+  it("fill-preview shuffle=N shows the N-th best distinct pick and wraps around", async () => {
+    asStaff();
+    const now = Date.now();
+    const ids = ["p1", "p2", "p3", "p4", "p5"];
+    const input = {
+      candidates: ids.map((playerId, i) => ({
+        playerId, name: playerId.toUpperCase(), rating: 3, waitSince: now - (50 - i) * 60_000, gamesPlayed: 0, sitOutsInARow: 0,
+      })),
+      now,
+    };
+    const players = async (q: string) => {
+      engineInput.mockResolvedValueOnce({ input, sessionStatus: "live", venueId: VENUE });
+      const body = await (await preview(get(`/api/sessions/${SESSION}/fill-preview?courtId=${COURT}${q}`), ctx())).json();
+      return { body, four: [...body.pick.teamA, ...body.pick.teamB].map((p: { id: string }) => p.id).sort().join(",") };
+    };
+    const best = await players("");
+    const second = await players("&shuffle=1");
+    // p1 anchors; with 5 players there are C(4,3) = 4 distinct foursomes.
+    expect(best.body).toMatchObject({ shuffle: 0, alternatives: 4 });
+    expect(second.body).toMatchObject({ shuffle: 1, alternatives: 4 });
+    expect(second.four).not.toBe(best.four);
+    expect(second.four).toContain("p1");
+    expect((await players("&shuffle=4")).four).toBe(best.four);
+    expect((await preview(get(`/api/sessions/${SESSION}/fill-preview?courtId=${COURT}&shuffle=x`), ctx())).status).toBe(400);
   });
 });
 
