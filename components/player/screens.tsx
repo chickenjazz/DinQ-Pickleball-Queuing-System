@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import type { ReactNode } from "react";
+
 import { Button } from "@/components/ui/button";
 import type { QueueView } from "@/lib/player/deriveQueueView";
 import { formatClock, formatEta, teamLabel } from "@/lib/player/format";
@@ -11,7 +14,20 @@ import { ballButton, bigButton } from "./PlayerShell";
 // ---------------------------------------------------------------------------
 // Waiting (DESIGN §3.2)
 // ---------------------------------------------------------------------------
-export function WaitingScreen({ view, now }: { view: QueueView; now: number }) {
+export function WaitingScreen({
+  view,
+  now,
+  cards,
+  footer,
+}: {
+  view: QueueView;
+  now: number;
+  /** Prompts and the "My stack" card, under the position. */
+  cards?: ReactNode;
+  /** Recent games, under "Games today". */
+  footer?: ReactNode;
+}) {
+  const heldStack = view.held ? view.myStacks.find((st) => st.held) : undefined;
   return (
     <div className="flex flex-col gap-6">
       {view.paused && (
@@ -21,7 +37,20 @@ export function WaitingScreen({ view, now }: { view: QueueView; now: number }) {
       )}
 
       <section aria-label="Your place in line" className="flex flex-col items-center py-2 text-center">
-        {view.position !== null ? (
+        {heldStack ? (
+          <>
+            <p className="text-[2.5rem] leading-tight font-extrabold text-court dark:text-ball" data-testid="held">
+              Held for your stack
+            </p>
+            <p className="text-xl font-semibold">
+              Your stack plays at {heldStack.latestName === "You" ? "your" : `${heldStack.latestName}'s`} turn — #
+              {heldStack.playsAtPosition}
+            </p>
+            <p className="mt-3 rounded-full bg-court px-4 py-1.5 text-lg font-bold text-line tabular" data-testid="eta">
+              {formatEta(view.etaMinutes, view.gamesUntilPlay)}
+            </p>
+          </>
+        ) : view.position !== null ? (
           <>
             <p className="text-xl font-semibold">You&apos;re</p>
             <p className="text-[6rem] leading-none font-extrabold text-court tabular dark:text-ball" data-testid="position">
@@ -36,6 +65,8 @@ export function WaitingScreen({ view, now }: { view: QueueView; now: number }) {
           <p className="text-xl font-semibold">Getting your spot…</p>
         )}
       </section>
+
+      {cards}
 
       <section aria-labelledby="courts-h" className="flex flex-col gap-2">
         <h2 id="courts-h" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
@@ -69,7 +100,25 @@ export function WaitingScreen({ view, now }: { view: QueueView; now: number }) {
       <p className="text-base font-semibold">
         Games today: <span className="tabular">{view.gamesToday}</span>
       </p>
+      {footer}
     </div>
+  );
+}
+
+/** 🏆 Leaderboard and stack links under the greeting. */
+export function QueueLinks({ sessionId, stacksVisible }: { sessionId: string; stacksVisible: boolean }) {
+  const pill = "flex h-11 items-center gap-1.5 rounded-full border-2 px-4 text-base font-bold";
+  return (
+    <nav aria-label="Session" className="mb-4 flex flex-wrap gap-2">
+      <Link href={`/s/${sessionId}/leaderboard`} className={pill}>
+        🏆 Leaderboard
+      </Link>
+      {stacksVisible && (
+        <Link href={`/s/${sessionId}/stack`} className={pill}>
+          🔗 Stack with friends
+        </Link>
+      )}
+    </nav>
   );
 }
 
@@ -134,9 +183,19 @@ export function CalledScreen({
 }
 
 // ---------------------------------------------------------------------------
-// On court (DESIGN §3.4; score reporting is phase 2)
+// On court (DESIGN §3.4): big "Report score".
 // ---------------------------------------------------------------------------
-export function OnCourtScreen({ view, now }: { view: QueueView; now: number }) {
+export function OnCourtScreen({
+  view,
+  now,
+  busy,
+  onReport,
+}: {
+  view: QueueView;
+  now: number;
+  busy: boolean;
+  onReport: () => void;
+}) {
   const m = view.myMatch;
   const since = m?.startedAt ?? m?.calledAt ?? null;
   return (
@@ -157,7 +216,14 @@ export function OnCourtScreen({ view, now }: { view: QueueView; now: number }) {
           {formatClock(now - new Date(since).getTime())}
         </p>
       )}
-      <p className="text-base text-muted-foreground">The organizer will end the match. Have fun!</p>
+      {m?.status === "in_progress" && (
+        <Button onClick={onReport} disabled={busy} className={cn(ballButton, "h-16 text-2xl")}>
+          Report score
+        </Button>
+      )}
+      <p className="text-base text-muted-foreground">
+        Either team can send the score when the game ends. The court frees up right away.
+      </p>
       <p className="text-base font-semibold">
         Games today: <span className="tabular">{view.gamesToday}</span>
       </p>
@@ -242,11 +308,14 @@ export function SummaryScreen({
   busy,
   canRejoin,
   onRejoin,
+  winsRank,
 }: {
   view: QueueView;
   busy: boolean;
   canRejoin: boolean;
   onRejoin: () => void;
+  /** My rank in "Most wins" today, when I'm on the board. */
+  winsRank?: number | null;
 }) {
   const ended = view.screen === "ended";
   const kicked = view.screen === "kicked";
@@ -259,6 +328,11 @@ export function SummaryScreen({
         <p className="text-base font-semibold text-ball">{view.sessionName}</p>
         <p className="text-[4.5rem] leading-none font-extrabold tabular">{view.gamesToday}</p>
         <p className="text-xl font-semibold">{view.gamesToday === 1 ? "game played today" : "games played today"}</p>
+        {winsRank ? (
+          <p className="mt-3 text-lg font-bold text-ball" data-testid="wins-rank">
+            🏆 {ended ? "You finished" : "You're"} #{winsRank} in Most wins today
+          </p>
+        ) : null}
       </div>
       {kicked ? (
         <p className="text-base">Talk to the organizer if you think this is a mistake.</p>

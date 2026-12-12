@@ -1,15 +1,24 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { PlayerShell } from "@/components/player/PlayerShell";
+import { StackScreen } from "@/components/player/StackScreen";
 
-export const metadata: Metadata = { title: "Stacks" };
+export const metadata: Metadata = { title: "Stack with friends" };
 
-export default function StackPage() {
+export default function StackPage(props: PageProps<"/s/[sessionId]/stack">) {
   return (
-    <PlaceholderPage
-      title="Stacks"
-      phase={2}
-      description="Request a stack of 4 or a partner pair, join one by code, or unstack."
-    />
+    <Suspense fallback={<PlayerShell>{null}</PlayerShell>}>
+      <StackContent params={props.params} searchParams={props.searchParams} />
+    </Suspense>
   );
+}
+
+async function StackContent({
+  params,
+  searchParams,
+}: Pick<PageProps<"/s/[sessionId]/stack">, "params" | "searchParams">) {
+  const { sessionId } = await params;
+  const { code } = await searchParams;
+  return <StackScreen key={sessionId} sessionId={sessionId} initialCode={typeof code === "string" ? code : null} />;
 }
