@@ -285,6 +285,8 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
   const refill = con.waitForResponse((r) => r.url().endsWith(`/api/sessions/${sessionId}/fill`) && r.request().method() === "POST");
   await court1.getByRole("button", { name: "Court 1 menu" }).click();
   await con.getByRole("menuitem", { name: "End match" }).click();
+  // Phase 2: the dialog defaults to "Enter score"; this loop ends the match without one.
+  await con.getByRole("dialog").getByRole("radio", { name: /End without score/ }).click();
   await con.getByRole("dialog").getByRole("button", { name: "End match" }).click();
   expect((await refill).status()).toBe(200);
   const after = (await activeMatches()).find((m) => m.court === "Court 1");
