@@ -75,6 +75,7 @@ erDiagram
 | weights | jsonb | resolved weights (custom or preset snapshot) |
 | checkin_seconds | int default 120 | |
 | stacks_enabled | bool default true | the organizer can turn stacks off |
+| auto_fill | bool default true | when false, new courts start only on organizer Accept. Replacement fills still happen. |
 | auto_approve_pairs | bool default false | skip organizer approval for stacks of 2 |
 | leaderboard_visibility | text default 'on' check in ('on','off','staff') | session board |
 | tv_rotate_leaderboard | bool default true | the TV alternates the court board and the leaderboard |
@@ -180,7 +181,9 @@ One row per person. A row is linked to an auth identity (anonymous or claimed), 
 | engine_score | numeric null | for debugging and tuning |
 | called_at / started_at / ended_at | timestamptz | |
 | score_a / score_b | smallint null | |
-| reported_by / confirmed_by | uuid null fk → players | |
+| reported_by / confirmed_by | uuid null fk → players | `confirmed_by` is the reporter for auto and staff confirmations |
+| confirmed_at | timestamptz null | **set = the result counts** (leaderboards, ratings) |
+| confirmed_via | text null check in ('opponent','auto','staff') | how it was confirmed |
 | | | partial unique index: one active (`called`/`in_progress`) match per court |
 
 ### match_players
@@ -250,7 +253,7 @@ session_venue(session uuid) returns uuid
 | rating_events | own rows | service role |
 | audit_log | staff | RPC inserts only |
 
-**Display and watch access:** the TV display (`/display`) and phone watch mode (`/watch`) are unauthenticated. They read a security-definer view `public_session_board(session_id)` that exposes only display names, the walk-in flag, court assignments and queue order.
+**Display and watch access:** the TV display (`/display`) and phone watch mode (`/watch`) are unauthenticated. They read a security-definer view `public_session_board(session_id)` that exposes only display names, the walk-in flag, court assignments (with court `tag`), queue order (with opaque `stack_key` / `stack_size`), and `settings: { leaderboardVisibility, tvRotateLeaderboard }`.
 
 ## 7. RPCs (Postgres functions, `security definer`)
 
@@ -266,11 +269,16 @@ session_venue(session uuid) returns uuid
 | `leave_stack(stack uuid)` | player | Before it plays: cancels the stack, and members return at their own waits. For a pair: this is **Unstack**. |
 | `staff_approve_stack(stack uuid)` / `staff_decline_stack(stack uuid)` | staff | Approval gate. Writes to the audit log. |
 | `check_in(match uuid)` | player | Sets `checked_in_at`. When all 4 have checked in, the match becomes `in_progress`. |
-| `report_score(match uuid, a int, b int)` | player in match | Stores the score and `reported_by` |
-| `confirm_score(match uuid, agree bool)` | player on the opposite team | agree: completed, players → ready, ratings updated. Disagree: `disputed`. |
+| `report_score(match uuid, a int, b int)` | player in match | **Ends the match immediately**: status → completed, `ended_at = now()`, all 4 players → ready with `wait_since = ended_at`, court freed (a group stack completes; a pair stays active). The result stays unconfirmed. The caller then POSTs /fill. |
+| `confirm_score(match uuid, agree bool)` | player on the opposing team | agree: sets `confirmed_at` / `confirmed_via = 'opponent'`. Disagree: status → `disputed`; players and court are unaffected. Unanswered reports auto-confirm 10 min after `ended_at` (in `expire_calls`). |
+| `staff_resolve_dispute(match uuid, a int, b int)` | staff | Disputed → completed with that score, confirmed (`confirmed_via = 'staff'`) |
+| `staff_void_match(match uuid)` | staff | Disputed or completed → cancelled, excluded from stats. No player state change. |
+| `set_my_court_tag_pref(session uuid, tag text)` | player | null = any court |
+| `get_my_stacks(session uuid) → jsonb` | player | My forming / pending / active stacks with members, ready flags and `playsAtPosition` |
+| `staff_stack_requests(session uuid) → jsonb` | staff | Pending-approval stacks with members, ratings, positions and `playsAtPosition` |
 | `assign_court(session uuid, court uuid, picks jsonb, source text)` | service role | Takes the advisory lock, re-verifies that the picks are still `ready`, then inserts the match and players, updates statuses, and writes the audit log |
 | `expire_calls(session uuid)` | staff / cron | Cancels called matches past the check-in deadline and applies the no-show rules. Also runs the break timeout: sends "Still here?", then sets the player to `left`. |
-| `staff_end_match(match uuid, a int?, b int?)` | staff | Force-completes a match. Without a score, it ends early: no rating change, and the remaining players return to the front of the queue. |
+| `staff_end_match(match uuid, a int?, b int?)` | staff | Force-completes a match. With a score, it counts as confirmed (`confirmed_via = 'staff'`). Without a score, it ends early: no rating change, and the remaining players return to the front of the queue. |
 | `staff_undo_last(session uuid)` | staff | Cancels the most recent `called` match and restores player states |
 | `staff_add_walk_in(session uuid, name text, rating numeric) → (player_id, claim_code)` | staff / kiosk | Creates an unlinked player with a claim code and joins them to the session |
 | `staff_check_in(match uuid, player uuid)` | staff | Checks in on behalf of a walk-in or any player |
