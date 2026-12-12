@@ -121,6 +121,8 @@
 - 2026-12-11: **A stack of 4 lasts one game**, and a new one must be requested from the organizer. **A stack of 2 (partners)** lasts until unstacked. Both need organizer approval.
 - 2026-12-11: **Players can edit their self-rating any time**, including after their first game. Changes are logged and flagged to the organizer.
 - 2026-12-11: **Leaderboard:** a session board (phase 2) for everyone in the session, and a venue board (phase 3, claimed players only) for week, month and all time. Multiple categories, players can hide themselves, and the organizer controls visibility.
+- 2026-12-12: **Reporting a score ends the match immediately** and frees the court. Confirmation only affects whether the result counts. It auto-confirms after 10 minutes, and disputes go to the organizer without blocking courts.
+- 2026-12-12: **Auto-fill is a session setting**, on by default. Replacement calls always fill.
 - 2026-12-11: **Breaks freeze wait credit.** "Can't play now" carries no penalty. The break timeout (default 45 min) turns into `left`. Rejoining after leaving goes to the back of the line.
 - 2026-12-11: **No "winners stay" courts.**
 - 2026-12-11: **Walk-ins are added by the organizer** (and by kiosk in phase 2). They get a claim code to link a phone later. Anyone can view the board in watch mode.
