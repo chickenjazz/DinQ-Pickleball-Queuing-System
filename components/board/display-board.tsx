@@ -39,9 +39,11 @@ export function DisplayBoard({ params }: { params: Promise<{ sessionId: string }
   const qrRef = useRef<JoinQrHandle>(null);
 
   const onEvent = useCallback((event: SessionEvent, payload: Record<string, unknown>) => {
-    // If whoever rotated the token broadcasts the new URL, show it so every TV agrees.
-    if (event === "qr_rotated" && typeof payload.joinUrl === "string") {
-      qrRef.current?.showJoinUrl(payload.joinUrl);
+    // Another TV (or the console) rotated the token. The broadcast carries no token
+    // (public channel), so ask POST /qr for the current one; it only rotates when due.
+    if (event === "qr_rotated") {
+      if (typeof payload.joinUrl === "string") qrRef.current?.showJoinUrl(payload.joinUrl);
+      else qrRef.current?.refresh();
     }
   }, []);
 
@@ -213,6 +215,7 @@ function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
       data-testid="court"
       data-court-label={court.label}
       data-calling={calling ? "true" : "false"}
+      data-state={!m ? "empty" : calling ? "calling" : "in_play"}
     >
       <div className="flex items-baseline justify-between gap-[0.5em]">
         <h2 className="truncate text-[1.75em] font-bold tracking-wide uppercase">

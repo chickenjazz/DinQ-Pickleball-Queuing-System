@@ -17,6 +17,8 @@ type QrState =
 export interface JoinQrHandle {
   /** Show a join URL minted elsewhere (e.g. a `qr_rotated` broadcast carrying one). */
   showJoinUrl: (joinUrl: string) => void;
+  /** Ask POST /qr for the current token now (another TV rotated it). */
+  refresh: () => void;
 }
 
 /**
@@ -37,13 +39,18 @@ export function JoinQr({
 }) {
   const [state, setState] = useState<QrState>({ kind: "loading" });
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const rotateNow = useRef<(() => void) | null>(null);
 
   const render = useCallback(async (joinUrl: string) => {
     const svg = await QRCode.toString(joinUrl, { type: "svg", margin: 0, errorCorrectionLevel: "M" });
     setState({ kind: "ready", joinUrl, svg });
   }, []);
 
-  useImperativeHandle(ref, () => ({ showJoinUrl: (url: string) => void render(url) }), [render]);
+  useImperativeHandle(
+    ref,
+    () => ({ showJoinUrl: (url: string) => void render(url), refresh: () => rotateNow.current?.() }),
+    [render],
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -79,9 +86,14 @@ export function JoinQr({
       if (!cancelled) timer.current = setTimeout(rotate, next);
     };
 
+    rotateNow.current = () => {
+      clearTimeout(timer.current);
+      void rotate();
+    };
     void rotate();
     return () => {
       cancelled = true;
+      rotateNow.current = null;
       clearTimeout(timer.current);
     };
   }, [sessionId, enabled, render]);
