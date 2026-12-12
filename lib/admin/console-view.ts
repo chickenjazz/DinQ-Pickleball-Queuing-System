@@ -227,7 +227,8 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
       b: best.score_b!,
       teamA: teamNames(best.id, "A"),
       teamB: teamNames(best.id, "B"),
-      confirmed: best.confirmed_by != null,
+      // confirmed_at, not confirmed_by: auto and staff confirmations set confirmed_by to the reporter.
+      confirmed: best.confirmed_at != null,
       endedAt: best.ended_at!,
     };
   };

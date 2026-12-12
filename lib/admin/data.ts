@@ -22,34 +22,6 @@ import type {
  */
 export type Sb = SupabaseClient<Database>;
 
-/**
- * Calls an RPC the generated types don't know yet (phase-2 contract pieces the
- * server worker is adding). Same error handling as the typed calls.
- */
-type AnyRpc = (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
-export function rpcAny(sb: Sb, fn: string, args?: Record<string, unknown>) {
-  return (sb.rpc as unknown as AnyRpc).call(sb, fn, args);
-}
-
-/** PostgREST "function not found" (PGRST202) or "column not found" (PGRST204 / 42703). */
-export function isMissing(err: { message: string; code?: string } | null | undefined, what?: string): boolean {
-  if (!err) return false;
-  const code = err.code ?? "";
-  const hit =
-    code === "PGRST202" ||
-    code === "PGRST204" ||
-    code === "42703" ||
-    code === "42883" ||
-    /could not find the (function|.* column)|does not exist/i.test(err.message);
-  return hit && (!what || err.message.includes(what));
-}
-
-/** Only checks the error (the RPC may return void). */
-function ok(res: { data: unknown; error: { message: string } | null }): unknown {
-  if (res.error) throw new Error(res.error.message);
-  return res.data;
-}
-
 function must<T>(res: { data: T; error: { message: string } | null }): NonNullable<T> {
   if (res.error) throw new Error(res.error.message);
   if (res.data == null) throw new Error("Not found");
@@ -120,25 +92,9 @@ export async function loadSessionSetup(sb: Sb, sessionId: string) {
  * Create (sessionId omitted) or update a session from the setup form, write its
  * court list, and optionally take it live. Returns the session id.
  */
-/**
- * Writes session columns, dropping auto_fill if the DB doesn't have it yet
- * (phase-2 migration pending). Returns whether auto_fill was dropped.
- */
-async function updateSessionRow(sb: Sb, id: string, cols: Record<string, unknown>): Promise<{ autoFillDropped: boolean }> {
-  const res = await sb.from("sessions").update(cols as never).eq("id", id).select("id").single();
-  if (res.error && "auto_fill" in cols && isMissing(res.error, "auto_fill")) {
-    const rest = { ...cols };
-    delete rest.auto_fill;
-    must(await sb.from("sessions").update(rest as never).eq("id", id).select("id").single());
-    return { autoFillDropped: true };
-  }
-  must(res);
-  return { autoFillDropped: false };
-}
-
 /** Live settings change from the console's Settings sheet (applies immediately). */
-export async function updateSessionSettings(sb: Sb, sessionId: string, cols: Record<string, unknown>) {
-  return updateSessionRow(sb, sessionId, cols);
+export async function updateSessionSettings(sb: Sb, sessionId: string, cols: Partial<SessionRow>) {
+  must(await sb.from("sessions").update(cols).eq("id", sessionId).select("id").single());
 }
 
 /** Set one court's tag for this session (null / "" clears it). */
@@ -158,23 +114,12 @@ export async function saveSession(
   const cols = sessionColumns(args.form);
   let id = args.sessionId;
   if (id) {
-    await updateSessionRow(sb, id, cols);
+    must(await sb.from("sessions").update(cols).eq("id", id).select("id").single());
   } else {
-    let res = await sb
-      .from("sessions")
-      .insert({ ...cols, venue_id: args.venueId, status: "draft" } as never)
-      .select("id")
-      .single();
-    if (res.error && isMissing(res.error, "auto_fill")) {
-      const rest: Record<string, unknown> = { ...cols };
-      delete rest.auto_fill;
-      res = await sb
-        .from("sessions")
-        .insert({ ...rest, venue_id: args.venueId, status: "draft" } as never)
-        .select("id")
-        .single();
-    }
-    id = must(res).id;
+    const row = must(
+      await sb.from("sessions").insert({ ...cols, venue_id: args.venueId, status: "draft" }).select("id").single(),
+    );
+    id = row.id;
   }
   const rows = sessionCourtRows(id, args.form, args.courts);
   if (rows.length) {
@@ -198,14 +143,10 @@ export async function setSessionStatus(sb: Sb, sessionId: string, status: Sessio
 /** How far back the console loads completed matches (last-score flash). */
 const RECENT_MATCH_MS = 10 * 60_000;
 
-/** staff_stack_requests(session), or null when the RPC isn't deployed yet. */
-export async function loadStackRequests(sb: Sb, sessionId: string): Promise<StackRequestRow[] | null> {
-  const { data, error } = await rpcAny(sb, "staff_stack_requests", { session: sessionId });
-  if (error) {
-    if (isMissing(error, "staff_stack_requests")) return null;
-    throw new Error(error.message);
-  }
-  return Array.isArray(data) ? (data as StackRequestRow[]) : [];
+/** staff_stack_requests(session): pending stacks with queue positions. */
+export async function loadStackRequests(sb: Sb, sessionId: string): Promise<StackRequestRow[]> {
+  const data = must(await sb.rpc("staff_stack_requests", { session: sessionId }));
+  return Array.isArray(data) ? (data as unknown as StackRequestRow[]) : [];
 }
 
 export async function loadConsole(sb: Sb, sessionId: string): Promise<ConsoleData> {
@@ -315,19 +256,10 @@ export const staffRpc = {
   declineStack: async (sb: Sb, stackId: string) => must(await sb.rpc("staff_decline_stack", { stack: stackId })),
   disbandStack: async (sb: Sb, stackId: string) => must(await sb.rpc("staff_disband_stack", { stack: stackId })),
 
-  /**
-   * Phase-2 contract: disputed → completed + confirmed with this score. Until
-   * that RPC is deployed, staff_end_match does the same for a disputed match
-   * (completed with the staff score, which counts as confirmed).
-   */
-  resolveDispute: async (sb: Sb, matchId: string, a: number, b: number) => {
-    const res = await rpcAny(sb, "staff_resolve_dispute", { match: matchId, a, b });
-    if (res.error && isMissing(res.error, "staff_resolve_dispute")) {
-      return must(await sb.rpc("staff_end_match", { match: matchId, a, b }));
-    }
-    return ok(res);
-  },
+  /** Disputed → completed + confirmed (via staff) with this score. */
+  resolveDispute: async (sb: Sb, matchId: string, a: number, b: number) =>
+    must(await sb.rpc("staff_resolve_dispute", { match: matchId, a, b })),
 
-  /** Phase-2 contract: disputed / completed → cancelled (excluded from stats). */
-  voidMatch: async (sb: Sb, matchId: string) => ok(await rpcAny(sb, "staff_void_match", { match: matchId })),
+  /** Disputed / completed → cancelled (excluded from stats; players unaffected). */
+  voidMatch: async (sb: Sb, matchId: string) => must(await sb.rpc("staff_void_match", { match: matchId })),
 };

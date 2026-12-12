@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { setCourtTag, updateSessionSettings, type Sb } from "@/lib/admin/data";
 import { errorMessage } from "@/lib/admin/format";
 import { formFromSession, selectPreset, setWeight, weightsFor, type SessionForm } from "@/lib/admin/setup";
-import type { ConsoleData, MatchingPreset } from "@/lib/admin/types";
+import type { ConsoleData, MatchingPreset, SessionRow } from "@/lib/admin/types";
 
 import { CourtTagInput, PresetPicker, Segmented, Toggle, WeightsEditor } from "../controls";
 
@@ -46,12 +46,11 @@ function Body({ data, sb, onSaved }: { data: ConsoleData; sb: Sb; onSaved: () =>
   const sc = new Map(data.sessionCourts.map((s) => [s.court_id, s]));
   const courts = data.courts.filter((c) => c.active && (sc.get(c.id)?.active ?? true));
 
-  async function save(cols: Record<string, unknown>, label: string) {
+  async function save(cols: Partial<SessionRow>, label: string) {
     setSaving(true);
     try {
-      const { autoFillDropped } = await updateSessionSettings(sb, session.id, cols);
-      if (autoFillDropped) toast.warning("Auto-fill setting isn't available on this server yet");
-      else toast.success(label);
+      await updateSessionSettings(sb, session.id, cols);
+      toast.success(label);
       onSaved();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -60,7 +59,7 @@ function Body({ data, sb, onSaved }: { data: ConsoleData; sb: Sb; onSaved: () =>
     }
   }
 
-  function apply<K extends keyof SessionForm>(k: K, v: SessionForm[K], cols: Record<string, unknown>, label: string) {
+  function apply<K extends keyof SessionForm>(k: K, v: SessionForm[K], cols: Partial<SessionRow>, label: string) {
     setForm((f) => ({ ...f, [k]: v }));
     void save(cols, label);
   }
@@ -68,7 +67,7 @@ function Body({ data, sb, onSaved }: { data: ConsoleData; sb: Sb; onSaved: () =>
   function choosePreset(p: MatchingPreset) {
     const next = selectPreset(form, p);
     setForm(next);
-    void save({ preset: next.preset, weights: weightsFor(next.preset, next.weights) }, "Preset updated");
+    void save({ preset: next.preset, weights: { ...weightsFor(next.preset, next.weights) } }, "Preset updated");
   }
 
   return (
@@ -111,7 +110,7 @@ function Body({ data, sb, onSaved }: { data: ConsoleData; sb: Sb; onSaved: () =>
             onChange={(k, v) => setForm((f) => setWeight(f, k, v))}
             onCommit={(k, v) => {
               const next = setWeight(form, k, v);
-              void save({ preset: "custom", weights: weightsFor("custom", next.weights) }, "Weights updated");
+              void save({ preset: "custom", weights: { ...weightsFor("custom", next.weights) } }, "Weights updated");
             }}
           />
         ) : null}

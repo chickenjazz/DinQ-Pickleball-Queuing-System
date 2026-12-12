@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { PRESETS } from "@/lib/matchmaking";
 
 import { createAdminApi } from "./api";
-import { isMissing } from "./data";
 import { clearPin, isValidPin, kioskPinKey, pinSetupError, readPin, savePin } from "./kiosk";
 import { defaultSessionForm, formFromSession, selectPreset, sessionColumns, setWeight, weightsFor } from "./setup";
 import type { CourtRow, SessionWithP2 } from "./types";
@@ -48,7 +47,7 @@ describe("auto-fill setting", () => {
     expect(sessionColumns({ ...f, autoFill: false }).auto_fill).toBe(false);
     const s = { preset: "fair", weights: {}, auto_fill: false, name: "x", checkin_seconds: 120 } as unknown as SessionWithP2;
     expect(formFromSession(s, courts, []).autoFill).toBe(false);
-    expect(formFromSession({ ...s, auto_fill: undefined }, courts, []).autoFill).toBe(true);
+    expect(formFromSession({ ...s, auto_fill: undefined } as unknown as SessionWithP2, courts, []).autoFill).toBe(true);
   });
 });
 
@@ -106,15 +105,5 @@ describe("kiosk PIN", () => {
     };
     expect(readPin(broken, "s1")).toBeNull();
     expect(() => savePin(broken, "s1", "1111")).not.toThrow();
-  });
-});
-
-describe("isMissing", () => {
-  it("recognises PostgREST missing function / column errors", () => {
-    expect(isMissing({ code: "PGRST202", message: "Could not find the function public.staff_stack_requests(session)" })).toBe(true);
-    expect(isMissing({ code: "PGRST204", message: "Could not find the 'auto_fill' column of 'sessions'" }, "auto_fill")).toBe(true);
-    expect(isMissing({ code: "PGRST204", message: "Could not find the 'auto_fill' column" }, "weights")).toBe(false);
-    expect(isMissing({ code: "42501", message: "staff only" })).toBe(false);
-    expect(isMissing(null)).toBe(false);
   });
 });

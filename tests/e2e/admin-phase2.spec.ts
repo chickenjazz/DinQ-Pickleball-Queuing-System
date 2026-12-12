@@ -11,9 +11,9 @@ import { gateScript } from "./timer-gate";
  * end match with a score, disputes, kiosk mode.
  *
  * Each test seeds its own venue + live session through the service role, so
- * the tests can run in parallel. Phase-2 RPCs the server worker hasn't
- * deployed yet are detected up front and stood in for with page.route mocks
- * that apply the same change through the service role (noted per test).
+ * the tests can run in parallel. Everything runs against the real phase-2
+ * RPCs and routes; only /tick (and /fill where noted) are held so the
+ * console's own auto-fill doesn't race what the test drives.
  */
 
 const SHOTS = join(__dirname, "screenshots");
@@ -59,12 +59,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (sessions.length) await admin.from("sessions").update({ status: "ended" }).in("id", sessions);
 });
-
-/** True when the RPC exists in the DB (PGRST202 = not found). */
-async function rpcExists(fn: string, args: Record<string, unknown>): Promise<boolean> {
-  const { error } = await admin.rpc(fn, args);
-  return !(error && (error.code === "PGRST202" || /could not find the function/i.test(error.message)));
-}
 
 interface Seeded {
   sessionId: string;
@@ -245,17 +239,6 @@ test("disputes: set the score on one, void the other", async ({ page }) => {
     await admin.from("matches").update({ status: "disputed", reported_by: rep, confirmed_by: null }).eq("id", m);
   }
 
-  // staff_resolve_dispute falls back to staff_end_match in the app until it
-  // ships; staff_void_match has no fallback, so mock it when missing.
-  const hasVoid = await rpcExists("staff_void_match", { match: "00000000-0000-0000-0000-000000000000" });
-  if (!hasVoid) {
-    await page.route(/\/rest\/v1\/rpc\/staff_void_match/, async (r) => {
-      const { match } = r.request().postDataJSON() as { match: string };
-      await admin.from("matches").update({ status: "cancelled" }).eq("id", match);
-      await r.fulfill({ status: 200, contentType: "application/json", body: "null" });
-    });
-  }
-
   await holdAutoFill(page, { blockFill: true });
   await signIn(page, `/admin/sessions/${s.sessionId}`);
 
@@ -281,7 +264,6 @@ test("disputes: set the score on one, void the other", async ({ page }) => {
   await expect(tray).toHaveCount(0);
   const { data: r2 } = await admin.from("matches").select("status").eq("id", m2).single();
   expect(r2?.status).toBe("cancelled");
-  test.info().annotations.push({ type: "mocked", description: hasVoid ? "none" : "staff_void_match (route mock)" });
 });
 
 test("kiosk: set a PIN, add a walk-in, reset, exit with the PIN", async ({ page }) => {
@@ -335,8 +317,8 @@ test("kiosk: set a PIN, add a walk-in, reset, exit with the PIN", async ({ page 
 test("auto-fill off: banner and prominent empty courts; settings sheet toggles it live", async ({ page }) => {
   test.setTimeout(90_000);
   const s = await seed("autofill", 2, []);
-  const hasAutoFill = !(await admin.from("sessions").update({ auto_fill: false }).eq("id", s.sessionId)).error;
-  test.skip(!hasAutoFill, "sessions.auto_fill not migrated yet (server worker)");
+  const { error: afe } = await admin.from("sessions").update({ auto_fill: false }).eq("id", s.sessionId);
+  if (afe) throw afe;
   await holdAutoFill(page);
   await signIn(page, `/admin/sessions/${s.sessionId}`);
   await expect(page.getByTestId("auto-fill-off")).toContainText("Auto-fill off — approve each court");

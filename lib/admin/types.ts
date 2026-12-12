@@ -20,11 +20,8 @@ export type MatchingPreset = PublicSchema["Enums"]["matching_preset"];
 /** One row of staff_session_roster(session). */
 export type RosterRow = PublicSchema["Functions"]["staff_session_roster"]["Returns"][number];
 
-/**
- * Phase-2 session columns that may not be in the generated types yet
- * (the server worker adds them; we code against the contract).
- */
-export type SessionWithP2 = SessionRow & { auto_fill?: boolean | null };
+/** Kept as an alias: auto_fill is now in the generated sessions row. */
+export type SessionWithP2 = SessionRow;
 
 /** One row of staff_stack_requests(session) (phase-2 contract). */
 export interface StackRequestRow {
@@ -50,8 +47,8 @@ export interface ConsoleData {
   stacks: Pick<StackRow, "id" | "kind" | "status">[];
   stackMembers: Pick<StackMemberRow, "stack_id" | "player_id">[];
   /**
-   * staff_stack_requests(session) rows, or null when that RPC isn't deployed
-   * yet: the view then derives requests from the pending stacks.
+   * staff_stack_requests(session) rows. When absent (null, e.g. in unit
+   * fixtures) the view derives requests from the pending stacks.
    */
   stackRequests?: StackRequestRow[] | null;
   /** session_players.court_tag_pref by player id (null = any court). */
