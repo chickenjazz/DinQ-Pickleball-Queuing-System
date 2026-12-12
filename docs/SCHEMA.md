@@ -282,6 +282,8 @@ session_venue(session uuid) returns uuid
 | `staff_undo_last(session uuid)` | staff | Cancels the most recent `called` match and restores player states |
 | `staff_add_walk_in(session uuid, name text, rating numeric) → (player_id, claim_code)` | staff / kiosk | Creates an unlinked player with a claim code and joins them to the session |
 | `staff_check_in(match uuid, player uuid)` | staff | Checks in on behalf of a walk-in or any player |
+| `staff_check_in_all(match uuid)` | staff | Checks in every player of a called match who hasn't checked in, in one call (the match starts). Audited with the players it checked in. |
+| `staff_confirm_score(match uuid)` | staff | A reported, unconfirmed score counts now (`confirmed_via = 'staff'`). |
 | `staff_disband_stack(stack uuid)` | staff | Cancels a group or unstacks a pair |
 | `staff_substitute(match uuid, out_player uuid, in_player uuid?)` | staff | Mid-game swap. If `in_player` is null, it takes the head of the queue. The player taken out goes to break or left. |
 | `staff_set_player_status(session uuid, player uuid, status)` | staff | For example, marking a no-show as left |

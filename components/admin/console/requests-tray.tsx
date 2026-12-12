@@ -1,5 +1,7 @@
 "use client";
 
+import { Link2 } from "lucide-react";
+
 import { describeRequest, type StackRequestView } from "@/lib/admin/console-view";
 
 /**
@@ -25,7 +27,7 @@ export function RequestsTray({
       className="mb-3 rounded-xl border-2 border-ball bg-card shadow-sm"
     >
       <h2 className="flex items-center gap-2 border-b px-3 py-2 text-lg font-bold">
-        <span aria-hidden>🔗</span> Requests <span className="tabular">({requests.length})</span>
+        <Link2 aria-hidden className="size-5" /> Stack requests <span className="tabular">({requests.length})</span>
       </h2>
       <ul className="divide-y">
         {requests.map((r) => {

@@ -1,10 +1,12 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { BellRing, Flame, Link2, Megaphone, PhoneOff, Search, Trophy } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { RankBadge } from "@/components/ui/rank";
+import { Net, TeamSide, type TeamId } from "@/components/ui/team";
 import {
   courtTimer,
   elapsedSince,
@@ -22,7 +24,6 @@ import {
   CATEGORIES,
   leaderboardPublic,
   leaderValue,
-  medal,
   topRows,
   WIN_PCT_MIN_GAMES,
   type LeaderCategory,
@@ -62,7 +63,7 @@ export function WatchBoard({
       ) : !board ? (
         <Message title="Can't load the board" body={error ?? "Unknown error"} onRetry={() => void reload()} />
       ) : ended ? (
-        <Message title="Thanks for playing 🎾" body={`${board.session.name} has ended. See you next time!`}>
+        <Message title="Thanks for playing" body={`${board.session.name} has ended. See you next time!`}>
           {showEndedLeaders && <EndedLeaders rows={topRows(endedLeaders?.wins ?? [], "wins", 3)} />}
         </Message>
       ) : (
@@ -123,7 +124,7 @@ function WatchBody({
             {(
               [
                 ["board", "Courts & line"],
-                ["today", "🏆 Today"],
+                ["today", "Today's leaders"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -185,7 +186,7 @@ function WatchBody({
             )}
 
             <section aria-label="Courts">
-              <h2 className="mb-2 text-sm font-bold tracking-widest text-muted-foreground uppercase">Courts</h2>
+              <h2 className="mb-2 text-base font-bold">Courts</h2>
               {courts.length === 0 ? (
                 <p className="text-base text-muted-foreground">No courts are open yet.</p>
               ) : (
@@ -198,10 +199,10 @@ function WatchBody({
             </section>
 
             <section aria-label="Up next" data-testid="up-next">
-              <h2 className="mb-2 text-sm font-bold tracking-widest text-muted-foreground uppercase">Up next</h2>
+              <h2 className="mb-2 text-base font-bold">Up next</h2>
               {groups.length === 0 ? (
                 <p className="text-lg font-semibold">
-                  {queue.length === 0 ? "Everyone's playing 🎾" : "Waiting for more players"}
+                  {queue.length === 0 ? "Everyone's playing" : "Waiting for more players"}
                 </p>
               ) : (
                 <ol className="flex flex-col gap-1.5">
@@ -214,7 +215,8 @@ function WatchBody({
                             {j > 0 && " · "}
                             {u.isStack ? (
                               <span data-testid="up-next-stack">
-                                {unitLabel(u)} <span aria-label="stack">🔗</span>
+                                {unitLabel(u)}{" "}
+                                <Link2 aria-label="Stack" className="inline size-4 align-[-0.15em] text-court-2 dark:text-ball" />
                               </span>
                             ) : (
                               u.members[0].display_name
@@ -230,13 +232,13 @@ function WatchBody({
 
             <section aria-label="Queue" data-testid="queue">
               <div className="mb-2 flex items-baseline justify-between">
-                <h2 className="text-sm font-bold tracking-widest text-muted-foreground uppercase">In line</h2>
+                <h2 className="text-base font-bold">In line</h2>
                 <p className="tabular text-sm font-semibold" data-testid="waiting-count">
                   {queue.length} waiting{board.on_break_count > 0 ? ` · ${board.on_break_count} on break` : ""}
                 </p>
               </div>
               {queue.length === 0 ? (
-                <p className="text-lg font-semibold">Everyone&apos;s playing 🎾</p>
+                <p className="text-lg font-semibold">Everyone&apos;s playing</p>
               ) : filtered.length === 0 ? (
                 <p className="text-base text-muted-foreground">No one in line matches “{query.trim()}”.</p>
               ) : (
@@ -272,16 +274,12 @@ function QueueRow({ unit, now }: { unit: QueueUnit; now: number | null }) {
             {i > 0 && <span className="text-muted-foreground"> + </span>}
             {m.display_name}
             {m.is_walk_in && (
-              <span className="ml-1 text-sm" aria-label="walk-in" title="Walk-in">
-                📵
-              </span>
+              <PhoneOff aria-label="Walk-in" className="ml-1 inline size-3.5 align-[-0.1em] text-muted-foreground" />
             )}
           </span>
         ))}
         {unit.isStack && (
-          <span className="ml-2" aria-label="stack" title="Plays together">
-            🔗
-          </span>
+          <Link2 aria-label="Plays together" className="ml-2 inline size-4 align-[-0.15em] text-court-2 dark:text-ball" />
         )}
       </span>
       <span className="tabular text-sm text-muted-foreground">
@@ -355,13 +353,16 @@ function LeaderLine({ row, category }: { row: LeaderRow; category: LeaderCategor
   const diff = row.point_diff > 0 ? `+${row.point_diff}` : String(row.point_diff);
   return (
     <li className="flex min-h-11 items-center gap-2 px-3 py-2" data-testid="leader-row">
-      <span className="tabular w-6 text-right text-base font-bold">{row.rank}</span>
-      <span className="w-6 text-center">{category === "wins" && row.wins === 0 ? "" : medal(row.rank)}</span>
+      <RankBadge rank={row.rank} className="text-base" />
       <span className="min-w-0 flex-1 truncate text-base font-semibold">
         <span data-testid="leader-name">{row.display_name}</span>
         {row.current_streak >= 2 && (
-          <span className="ml-1.5 text-sm" aria-label={`on a ${row.current_streak}-win streak`}>
-            🔥{row.current_streak}
+          <span
+            className="ml-1.5 inline-flex items-center gap-0.5 text-sm text-muted-foreground"
+            aria-label={`on a ${row.current_streak}-win streak`}
+          >
+            <Flame aria-hidden className="size-3.5" />
+            {row.current_streak}
           </span>
         )}
       </span>
@@ -380,11 +381,13 @@ function EndedLeaders({ rows }: { rows: LeaderRow[] }) {
   if (rows.length === 0) return null;
   return (
     <section aria-label="Most wins today" className="mt-4 w-full text-left" data-testid="ended-leaders">
-      <h2 className="text-center text-lg font-bold">🏆 Most wins today</h2>
+      <h2 className="flex items-center justify-center gap-1.5 text-lg font-bold">
+        <Trophy aria-hidden className="size-5" /> Most wins today
+      </h2>
       <ol className="mt-2 divide-y rounded-xl bg-card ring-1 ring-border">
         {rows.map((r) => (
           <li key={`${r.rank}-${r.display_name}`} className="flex items-center gap-2 px-3 py-2" data-testid="leader-row">
-            <span className="w-6 text-center">{medal(r.rank) || r.rank}</span>
+            <RankBadge rank={r.rank} />
             <span className="min-w-0 flex-1 truncate font-semibold">{r.display_name}</span>
             <span className="tabular font-bold">{leaderValue(r, "wins")}</span>
           </li>
@@ -400,8 +403,8 @@ function WatchCourt({ court, now }: { court: BoardCourt; now: number | null }) {
   return (
     <li
       className={cn(
-        "flex items-center gap-3 rounded-xl px-3 py-2.5 ring-1",
-        calling ? "bg-ball text-ink ring-ball motion-safe:animate-pulse" : "bg-card ring-border",
+        "flex items-center gap-3 rounded-xl bg-card px-3 py-2.5",
+        calling ? "ring-2 ring-ball" : "ring-1 ring-border",
       )}
       data-testid="court"
       data-court-label={court.label}
@@ -411,10 +414,7 @@ function WatchCourt({ court, now }: { court: BoardCourt; now: number | null }) {
       <div className="min-w-0 flex-1">
         {court.tag && (
           <span
-            className={cn(
-              "mb-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold",
-              calling ? "bg-ink/15" : "bg-muted text-muted-foreground",
-            )}
+            className="mb-1 inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground"
             data-testid="court-tag"
           >
             {court.tag}
@@ -423,37 +423,46 @@ function WatchCourt({ court, now }: { court: BoardCourt; now: number | null }) {
         {!m ? (
           <span className="text-base text-muted-foreground">Open</span>
         ) : (
-          <p className="text-base leading-snug font-semibold">
-            <Names players={teamPlayers(m, "A")} calling={calling} />
-            <span className={cn("mx-1.5 text-sm font-normal", calling ? "opacity-70" : "text-muted-foreground")}>
-              vs
-            </span>
-            <Names players={teamPlayers(m, "B")} calling={calling} />
-          </p>
+          <div className="overflow-hidden rounded-md text-base leading-snug font-semibold">
+            <Names team="A" players={teamPlayers(m, "A")} calling={calling} />
+            <Net className="h-1.5 text-foreground" />
+            <Names team="B" players={teamPlayers(m, "B")} calling={calling} />
+          </div>
         )}
       </div>
-      <span className="tabular shrink-0 text-sm font-semibold">
-        {calling ? "Calling" : now !== null ? courtTimer(m, now) : ""}
+      <span className="tabular flex shrink-0 items-center gap-1 text-sm font-semibold">
+        {calling ? (
+          <>
+            <BellRing aria-hidden className="size-4" />
+            Calling
+          </>
+        ) : now !== null ? (
+          courtTimer(m, now)
+        ) : (
+          ""
+        )}
       </span>
     </li>
   );
 }
 
-function Names({ players, calling }: { players: BoardMatchPlayer[]; calling: boolean }) {
+function Names({ team, players, calling }: { team: TeamId; players: BoardMatchPlayer[]; calling: boolean }) {
   return (
-    <>
+    <TeamSide team={team} className="px-2 py-1">
       {players.map((p, i) => (
         <span key={`${p.display_name}-${i}`}>
-          {i > 0 && " · "}
+          {i > 0 && <span className="text-muted-foreground"> & </span>}
           {calling && p.is_walk_in && (
-            <span aria-label="walk-in" data-testid="walk-in-callout">
-              📢{" "}
-            </span>
+            <Megaphone
+              aria-label="walk-in"
+              data-testid="walk-in-callout"
+              className="mr-1 inline size-4 align-[-0.15em]"
+            />
           )}
           {p.display_name}
         </span>
       ))}
-    </>
+    </TeamSide>
   );
 }
 

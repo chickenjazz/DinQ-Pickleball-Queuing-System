@@ -29,12 +29,18 @@ Philippine open play puts 8–12 players on each court, so most people are waiti
 | `--paper` | `#F6F7F2` | light background |
 | `--warn` | `#F59E0B` | break / check-in countdown |
 | `--danger` | `#DC2626` | kick, no-show |
+| `--team-a` | `#2B8FE0` (sky) | team A's side of the net |
+| `--team-b` | `#E8487A` (rose) | team B's side of the net |
+
+- **Teams and the net:** every surface that shows a match (console court card, TV, watch, phone, score pad) draws the two teams as tinted halves with a solid edge in the team colour, separated by a mesh band, the net (`components/ui/team.tsx`). Sky and rose stay apart for red-green colour blindness, and colour is never the only cue: teams always sit on opposite sides of the net. Text sits on the tints, never on the solid colours.
+- **Icons, not emoji:** UI symbols are `lucide-react` icons (walk-in = phone-off, stack = link, calling = bell, call-out = megaphone, streak = flame). Leaderboard ranks are numbered discs, gold / silver / bronze for the podium (`components/ui/rank.tsx`).
+- **Labels:** sentence case. No all-caps section labels.
 
 - **Type:** Inter (UI) with tabular numerals for positions, timers and scores. Scale: 14 / 16 / 20 / 28 / 40 / 72 (TV).
 - **Shape:** 12px radius on cards, pill buttons, and courts drawn as simple rectangles with a centre line.
 - **Themes:** light (indoor) and dark/"night court". The TV display defaults to dark.
 - **Components:** Tailwind + shadcn/ui (Button, Card, Sheet, Dialog, Slider, Toast, Badge, Tabs). Drag-and-drop uses `dnd-kit`.
-- **Motion:** 150–250 ms ease-out for state changes. A court-call pulse animation. Respect `prefers-reduced-motion`.
+- **Motion:** 150–250 ms ease-out for state changes. **Nothing flashes or pulses**: a calling court is marked by a steady ball-yellow ring and a bell icon, and the phone's court call is a steady yellow screen. Skeleton loaders are the only looping animation. Respect `prefers-reduced-motion`.
 
 ## 3. Player flows
 
@@ -120,11 +126,12 @@ Philippine open play puts 8–12 players on each court, so most people are waiti
 │     Can't play now       │  ← text link, goes to break, no penalty
 └──────────────────────────┘
 ```
-- Vibration pattern, a chime (after the first user gesture unlocks audio), and a flashing tab title "🎾 Court 3!".
+- Vibration pattern, a chime (after the first user gesture unlocks audio), and a tab title "Court 3: you're up!".
 - Phase 4: web push when the app is in the background.
 
 ### 3.4 On court (state: on_court)
-- Shows the teams and a big "Report score" button, which opens a sheet with two steppers (0–15+).
+- Shows "Your team" above the net and "Against" below it, in team colours, and a big "Report score" button.
+- **Score pad** (shared by players and the organizer): tap who won, then tap the other side's points from a grid, then send. Three taps for a normal game. "Game to" (11 / 15 / 21, remembered per device) sets the winning score, and −/+ moves it for games won past it (12–10, 13–11).
 - An opponent gets the "Confirm 11–7?" prompt with [Confirm] [Dispute].
 
 ### 3.4a Leaderboard (🏆 tab)
@@ -161,27 +168,30 @@ Philippine open play puts 8–12 players on each court, so most people are waiti
 ### 4.2 Live console (`/admin/sessions/[id]`, tablet landscape)
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ Thursday Open ● LIVE   Preset: Fair ▾   ⏸ Pause   ↶ Undo   ⋯│
+│ ← Thursday Open  Fair     [QR] [Pause] [Undo call] [Settings] ⋯│
 ├───────────────────────────────────────┬──────────────────────┤
-│ ┌─Court 1──────┐ ┌─Court 2──────┐     │ QUEUE (14)  + Walk-in│
-│ │ Ana  · Ben   │ │ Eli · Fay    │     │ 1 Ivy   3.5  12m  ⋮  │
-│ │ ── vs ──     │ │ ── vs ──     │     │ 2 Jo    3.0  10m  ⋮  │
-│ │ Cy   · Dee   │ │ Gus · Hal    │     │ 3 Jess  3.5   9m  ⋮  │
-│ │ 8:12  [End]  │ │ 3:40  [End]  │     │ 4 [Group: Kai+3] 7m  │
-│ └──────────────┘ └──────────────┘     │ ...                  │
-│ ┌─Court 3──────┐ ┌─Court 4──────┐     │ ON BREAK (2)         │
-│ │  EMPTY       │ │ called 0:45  │     │ Lu, Max              │
-│ │ [Fill court] │ │ ✓✓✓○         │     │                      │
-│ └──────────────┘ └──────────────┘     │                      │
+│ ┌─Court 1───── 8:12┐ ┌─Court 2 ─ 3:40┐│ Queue (14)  + Walk-in│
+│ │▌Ana 3.5  Ben 3.0 │ │▌Eli  Fay      ││ 1 Ivy   3.5  12m  ⋮  │
+│ │░░░░░░ net ░░░░░░░│ │░░░░ net ░░░░░░││ 2 Jo    3.0  10m  ⋮  │
+│ │▌Cy 3.5   Dee 4.0 │ │▌Gus  Hal      ││ 3 Jess  3.5   9m  ⋮  │
+│ │[Enter score]  [⋯]│ │[Enter score][⋯]││ 4 Kai+3 (stack)  7m  │
+│ └──────────────────┘ └───────────────┘│ ...                  │
+│ ┌─Court 3──────────┐ ┌─Court 4 ─ 1:15┐│ On break (2)         │
+│ │ A slots ┆ B slots│ │▌(✓Lu) (○Max)  ││ Lu, Max              │
+│ │ [Fill court]     │ │▌(✓Ana)(○Tom)  ││                      │
+│ │                  │ │2/4 [Check in all]                     │
+│ └──────────────────┘ └───────────────┘│                      │
 └───────────────────────────────────────┴──────────────────────┘
 ```
 - Drag a player from the queue onto a court slot to override. Drag between courts to swap.
 - The **Fill court** preview shows the engine's pick and why ("waited longest; balanced 3.4 vs 3.5"), with [Accept] [Shuffle].
-- The ⋮ menu on each player offers: move to front, send on break, mark as left, kick, edit rating, and merge. A small "Δ level" badge appears on players who changed their rating this session.
-- **Court card menu:** End match (with or without a score) and **Substitute** (pick a player, defaulting to the head of the queue).
-- **Stack requests:** a "Requests (2)" tray above the queue lists each request ("Stack of 4: Jess, Ben, Cy, Dee — plays at Jess's turn (#6)") with [Approve] [Decline]. Approved stacks appear in the queue as one row with a 🔗 icon. Pairs show as "Ana + Ben 🔗".
-- The check-in indicator shows four dots that fill as players check in. A walk-in's dot has a 📵 badge, and the organizer taps it to check them in.
-- **Calling a walk-in:** the court card turns yellow with a 📢 banner, "Call out: Rosa, Tom", until they're checked in.
+- The ⋮ menu on each player offers: move to front, send on break, mark as left, kick, edit rating, and merge. A small "New level" badge appears on players who changed their rating this session.
+- **In play:** the card shows the elapsed time and an **Enter score** button, which opens the score pad and frees the court on save (it counts as confirmed). The ⋯ menu holds **Substitute** (pick a player, defaulting to the head of the queue) and **End without score**.
+- **Calling:** the header counts down the check-in time. Each player is a chip: solid green with a check once they're in, dashed until then; tapping a chip checks that player in. "2/4" sits next to a **Check in all** button.
+- **Header:** no status badge while the session runs (only "Paused" is shown). Join QR, Pause/Resume, Undo call and Settings stay visible; Kiosk mode, Audit log and End session sit in the ⋯ menu.
+- **Scores to confirm:** a tray lists reported scores the other team hasn't answered, each with a one-tap **Confirm**. The court card's "Last" strip has the same button. Unanswered scores still count on their own after 10 minutes.
+- **Stack requests:** a "Stack requests (2)" tray above the queue lists each request ("Stack of 4: Jess, Ben, Cy, Dee — plays at Jess's turn (#6)") with [Approve] [Decline]. Approved stacks appear in the queue as one row with a link icon. Pairs show as "Ana + Ben" with the same icon.
+- **Calling a walk-in:** the court card shows a dark banner with a megaphone icon, "Call out Rosa, Tom", until they're checked in. Walk-ins carry a phone-off icon everywhere.
 
 ### 4.2a Add walk-in
 ```
@@ -222,7 +232,7 @@ Philippine open play puts 8–12 players on each court, so most people are waiti
 │ ...                │                    │ 14 waiting    │        │
 └────────────────────┴────────────────────┴───────────────┴────────┘
 ```
-- Names use 40px+ type. A court that is calling players flashes yellow. The QR code rotates every 10 minutes.
+- Names use 40px+ type, each team on its side of the net. A court that is calling players gets a steady yellow border and a "Calling" label with a bell; nothing flashes. The join QR stays the same for the whole session.
 - **Leaderboard rotation:** while no court is calling players, the TV alternates every 30 seconds between the court board and a full-screen "Today's leaders" board. It shows the top 5 in Most wins, Hot streak and Iron player side by side. Any court call immediately cuts back to the court board.
 - **Walk-ins are called on the TV:** names on a calling court show at 1.5× size, with walk-ins listed first and marked 📢, so phoneless players can read their own call from across the courts.
 
@@ -230,7 +240,7 @@ Philippine open play puts 8–12 players on each court, so most people are waiti
 | State | Treatment |
 |---|---|
 | Loading | Skeleton court cards. No spinners on the player's main view for more than 300 ms. |
-| Empty queue | "Everyone's playing 🎾", with the join QR on the console |
+| Empty queue | "Everyone's playing", with the join QR on the console |
 | Offline / reconnecting | Sticky amber banner "Reconnecting…". Actions queue optimistically and retry. |
 | Session paused | Grey overlay "Paused by organizer" with the queue still visible |
 | Session ended | Redirect to the summary |

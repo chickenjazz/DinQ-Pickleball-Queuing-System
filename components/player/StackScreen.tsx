@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -115,7 +116,7 @@ export function StackScreen({ sessionId, initialCode }: { sessionId: string; ini
       href={`/s/${sessionId}`}
       className="flex h-11 shrink-0 items-center rounded-full bg-line px-4 text-base font-bold whitespace-nowrap text-court"
     >
-      ← Queue
+      <ArrowLeft aria-hidden className="mr-1 size-5" /> Queue
     </Link>
   );
 
@@ -138,7 +139,7 @@ export function StackScreen({ sessionId, initialCode }: { sessionId: string; ini
 
             {(!group || !pair) && (
               <section aria-labelledby={`${id}-create`} className="flex flex-col gap-3">
-                <h2 id={`${id}-create`} className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
+                <h2 id={`${id}-create`} className="text-base font-bold">
                   Start one
                 </h2>
                 {!group && (
@@ -175,7 +176,7 @@ export function StackScreen({ sessionId, initialCode }: { sessionId: string; ini
                 className="flex flex-col gap-3"
                 noValidate
               >
-                <Label htmlFor={`${id}-code`} className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
+                <Label htmlFor={`${id}-code`} className="text-base font-bold">
                   Have a stack code?
                 </Label>
                 <div className="flex gap-2">

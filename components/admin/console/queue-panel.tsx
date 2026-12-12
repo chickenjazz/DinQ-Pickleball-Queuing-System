@@ -1,7 +1,7 @@
 "use client";
 
 import { useDraggable } from "@dnd-kit/core";
-import { GripVertical, MoreVertical, Search } from "lucide-react";
+import { GripVertical, Link2, MoreVertical, Pause, PhoneOff, Search } from "lucide-react";
 import { useState } from "react";
 
 import { filterQueueByTag, type ConsolePlayer, type ConsoleView, type QueueEntry } from "@/lib/admin/console-view";
@@ -92,7 +92,7 @@ export function QueuePanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {view.queue.length === 0 ? (
-          <p className="p-6 text-center text-muted-foreground">Everyone&apos;s playing 🎾</p>
+          <p className="p-6 text-center text-muted-foreground">Everyone&apos;s playing</p>
         ) : queue.length === 0 ? (
           <p className="p-6 text-center text-muted-foreground">
             {needle ? <>No one matches “{q}”.</> : <>No one is waiting for {activeTag} courts.</>}
@@ -129,14 +129,17 @@ export function QueuePanel({
             <ul aria-label="On break" className="divide-y">
               {onBreak.map((p) => (
                 <li key={p.id} className="flex h-10 items-center gap-2 px-3 text-base">
-                  <span className="truncate font-medium">
-                    {p.isWalkIn ? "📵 " : ""}
+                  <span className="flex min-w-0 items-center gap-1.5 truncate font-medium">
+                    {p.isWalkIn ? <PhoneOff aria-label="No phone" className="size-3.5 shrink-0 text-muted-foreground" /> : null}
                     {p.name}
                   </span>
                   {p.idlePrompted ? (
                     <span className="rounded-full bg-warn px-2 text-xs font-bold text-ink">Still here?</span>
                   ) : null}
-                  <span className="ml-auto text-sm text-warn tabular">⏸ {formatWait(p.breakMs ?? 0)}</span>
+                  <span className="ml-auto flex items-center gap-1 text-sm text-muted-foreground tabular">
+                    <Pause aria-hidden className="size-3.5" />
+                    {formatWait(p.breakMs ?? 0)}
+                  </span>
                   <PlayerMenu player={p} actions={actions} emptyCourts={[]} onBreak />
                 </li>
               ))}
@@ -192,25 +195,22 @@ function QueueRow({
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="truncate font-medium">{solo.name}</span>
           {solo.isWalkIn ? (
-            <span title="Walk-in (no phone)" aria-label="walk-in">
-              📵
-            </span>
+            <PhoneOff aria-label="Walk-in, no phone" className="size-3.5 shrink-0 text-muted-foreground" />
           ) : null}
           {solo.ratingChanged ? (
             <span className="rounded bg-warn/25 px-1 text-xs font-bold" title="Changed their level this session">
-              Δ level
+              New level
             </span>
           ) : null}
         </span>
       ) : (
         <span className="flex min-w-0 flex-1 items-center gap-1.5" data-testid="stack-row">
-          {entry.kind === "group" ? <span aria-label="stack">🔗</span> : null}
+          <Link2 aria-label={entry.kind === "group" ? "Stack of 4" : "Pair"} className="size-4 shrink-0 text-court dark:text-ball" />
           <span className="truncate font-medium">
             {entry.kind === "group"
               ? entry.players.map((p) => p.name).join(", ")
               : entry.players.map((p) => p.name).join(" + ")}
           </span>
-          {entry.kind === "pair" ? <span aria-label="pair">🔗</span> : null}
           {entry.waitingOn.length ? (
             <span className="truncate text-xs text-warn">Waiting on {entry.waitingOn.join(", ")}</span>
           ) : null}

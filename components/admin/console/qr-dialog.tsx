@@ -1,5 +1,6 @@
 "use client";
 
+import { RefreshCw } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 
@@ -23,6 +24,9 @@ export function QrDialog({
   const [qr, setQr] = useState<(QrResult & { dataUrl: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
+  // nonce > 0 after "New code": that fetch replaces the token.
+  const [resetNonce, setResetNonce] = useState(0);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -30,7 +34,7 @@ export function QrDialog({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setError(null);
     api
-      .qr(sessionId)
+      .qr(sessionId, { reset: resetNonce > 0 && resetNonce === nonce })
       .then(async (r) => {
         const dataUrl = await QRCode.toDataURL(r.joinUrl, { width: 640, margin: 1, errorCorrectionLevel: "M" });
         if (!cancelled) setQr({ ...r, dataUrl });
@@ -39,7 +43,7 @@ export function QrDialog({
     return () => {
       cancelled = true;
     };
-  }, [api, open, sessionId, nonce]);
+  }, [api, open, sessionId, nonce, resetNonce]);
 
   return (
     <Dialog
@@ -48,12 +52,15 @@ export function QrDialog({
         if (!o) {
           onClose();
           setQr(null);
+          setConfirmReset(false);
         }
       }}
     >
       <DialogContent className="max-w-xl">
         <DialogTitle className="text-xl font-bold">Scan to join</DialogTitle>
-        <DialogDescription className="sr-only">Players scan this code to join the queue.</DialogDescription>
+        <DialogDescription className="text-base">
+          Works for the whole session. Print it or leave it on a screen.
+        </DialogDescription>
         {error ? (
           <div role="alert" className="rounded-lg bg-danger/10 p-3 text-danger">
             {error}
@@ -68,12 +75,38 @@ export function QrDialog({
             {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL */}
             <img src={qr.dataUrl} alt="Join QR code" className="aspect-square w-full max-w-sm rounded-xl bg-white p-3" />
             <p className="font-mono text-base break-all">{qr.joinUrl}</p>
-            <p className="text-sm text-muted-foreground">
-              Valid until {new Date(qr.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </p>
-            <button className="h-12 rounded-full border px-5 font-medium" onClick={() => setNonce((n) => n + 1)}>
-              New code
-            </button>
+            {confirmReset ? (
+              <div className="flex w-full flex-col gap-2 rounded-xl border border-danger/40 bg-danger/5 p-3" role="alert">
+                <p className="text-base">
+                  The current code stops working right away. Players already in the session stay in.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    className="h-11 flex-1 rounded-full bg-danger px-4 font-semibold text-white"
+                    onClick={() => {
+                      setConfirmReset(false);
+                      setQr(null);
+                      const next = nonce + 1;
+                      setResetNonce(next);
+                      setNonce(next);
+                    }}
+                  >
+                    Replace code
+                  </button>
+                  <button className="h-11 rounded-full border px-4 font-medium" onClick={() => setConfirmReset(false)}>
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                className="flex h-11 items-center gap-2 rounded-full border px-4 font-medium"
+                onClick={() => setConfirmReset(true)}
+              >
+                <RefreshCw aria-hidden className="size-4" />
+                New code
+              </button>
+            )}
           </div>
         )}
       </DialogContent>

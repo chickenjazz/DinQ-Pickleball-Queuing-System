@@ -25,12 +25,12 @@ export interface LeaderRow {
 }
 
 export const CATEGORIES: { id: LeaderCategory; label: string; title: string }[] = [
-  { id: "wins", label: "Wins", title: "🏆 Most wins" },
-  { id: "win_pct", label: "Win %", title: "📈 Best win %" },
-  { id: "point_diff", label: "+/-", title: "➕ Point difference" },
-  { id: "streak", label: "Streak", title: "🔥 Hot streak" },
-  { id: "games", label: "Games", title: "💪 Iron player" },
-  { id: "partners", label: "Partners", title: "🤝 Social butterfly" },
+  { id: "wins", label: "Wins", title: "Most wins" },
+  { id: "win_pct", label: "Win %", title: "Best win %" },
+  { id: "point_diff", label: "+/-", title: "Point difference" },
+  { id: "streak", label: "Streak", title: "Hot streak" },
+  { id: "games", label: "Games", title: "Iron player" },
+  { id: "partners", label: "Partners", title: "Social butterfly" },
 ];
 
 /** The three boards the TV rotates in, side by side (DESIGN §5). */
@@ -106,9 +106,4 @@ export function leaderValue(row: LeaderRow, category: LeaderCategory): string {
     case "partners":
       return String(row.distinct_partners);
   }
-}
-
-/** 🥇🥈🥉 for the top three ranks. */
-export function medal(rank: number): string {
-  return rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : "";
 }

@@ -141,7 +141,7 @@ test.describe("player flow", () => {
     await expect(page.getByTestId("position")).toHaveText("#4");
 
     // Break and back
-    await page.getByRole("button", { name: "⏸ Break" }).click();
+    await page.getByRole("button", { name: "Break" }).click();
     await expect(page.getByText("Your wait is paused. You keep your place.")).toBeVisible();
     await shot(page, "player-break");
     await page.getByRole("button", { name: "I'm back" }).click();
@@ -166,15 +166,15 @@ test.describe("player flow", () => {
     );
 
     // Called screen arrives via realtime broadcast or the polling fallback
-    const call = page.getByRole("alert").filter({ hasText: "YOU'RE UP!" });
+    const call = page.getByRole("alert").filter({ hasText: "You're up" });
     await expect(call).toBeVisible({ timeout: 25_000 });
     await expect(call).toContainText("Court 1");
     await expect(page.getByText("You + Ana e2e")).toBeVisible();
     await expect(page.getByText(/to check in$/)).toBeVisible();
     await shot(page, "player-called");
 
-    await page.getByRole("button", { name: "I'M HERE ✓" }).click();
-    await expect(page.getByText("Checked in ✓ — waiting for the others")).toBeVisible();
+    await page.getByRole("button", { name: "I'm here" }).click();
+    await expect(page.getByText("Checked in. Waiting for the others.")).toBeVisible();
 
     // Organizer checks the walk-ins in → match starts → on-court view
     const match = await must(

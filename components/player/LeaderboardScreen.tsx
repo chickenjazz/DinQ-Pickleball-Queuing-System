@@ -1,16 +1,17 @@
 "use client";
 
+import { ArrowLeft, EyeOff, Flame, PhoneOff } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { RankBadge } from "@/components/ui/rank";
 import { getLeaderboardVisibility, getSessionLeaderboard } from "@/lib/player/data";
 import { friendlyError } from "@/lib/player/format";
 import {
   CATEGORIES,
   categoryValue,
   formatRecord,
-  medal,
   shapeLeaderboard,
   WIN_PCT_MIN_GAMES,
   type LeaderboardCategory,
@@ -51,14 +52,20 @@ function Row({
       )}
       data-testid={pinned ? "leaderboard-me" : "leaderboard-row"}
     >
-      <span className="w-7 shrink-0 text-right font-bold tabular">{greyed ? "–" : r.rank}</span>
-      <span className="w-7 shrink-0 text-center text-xl" aria-hidden>
-        {greyed ? "" : medal(r.rank)}
-      </span>
+      {greyed ? (
+        <span className="w-[1.75em] shrink-0 text-center font-bold">–</span>
+      ) : (
+        <RankBadge rank={r.rank} className="text-base" />
+      )}
       <span className="min-w-0 flex-1 truncate">
         {pinned ? `You (${r.display_name})` : r.display_name}
-        {r.is_walk_in && <span aria-label="walk-in"> 📵</span>}
-        {r.current_streak >= 2 && <span className="ml-1 text-sm">🔥{r.current_streak}</span>}
+        {r.is_walk_in && <PhoneOff aria-label="walk-in" className="ml-1 inline size-3.5 align-[-0.1em] text-muted-foreground" />}
+        {r.current_streak >= 2 && (
+          <span className="ml-1.5 inline-flex items-center gap-0.5 text-sm font-semibold text-muted-foreground">
+            <Flame aria-label="win streak" className="size-3.5" />
+            {r.current_streak}
+          </span>
+        )}
       </span>
       <span className="shrink-0 tabular">{formatRecord(r)}</span>
       <span className="w-14 shrink-0 text-right font-bold tabular">{categoryValue(category, r)}</span>
@@ -123,7 +130,7 @@ export function LeaderboardScreen({
       href={`/s/${sessionId}`}
       className="flex h-11 shrink-0 items-center rounded-full bg-line px-4 text-base font-bold whitespace-nowrap text-court"
     >
-      ← Queue
+      <ArrowLeft aria-hidden className="mr-1 size-5" /> Queue
     </Link>
   );
 
@@ -131,7 +138,7 @@ export function LeaderboardScreen({
     <>
       {status === "reconnecting" && <ReconnectBanner />}
       <PlayerShell title={state.kind === "loading" ? undefined : state.name} right={back}>
-        <h1 className="text-[1.75rem] leading-tight font-bold">🏆 Leaderboard</h1>
+        <h1 className="text-[1.75rem] leading-tight font-bold">Leaderboard</h1>
 
         <div className="mt-3 flex gap-2" role="tablist" aria-label="Board">
           <span
@@ -154,9 +161,7 @@ export function LeaderboardScreen({
 
         {state.kind === "hidden" ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center" data-testid="leaderboard-hidden">
-            <p className="text-5xl" aria-hidden>
-              🙈
-            </p>
+            <EyeOff aria-hidden className="size-12 text-muted-foreground" />
             <p className="text-xl font-bold">The organizer has turned the leaderboard off</p>
             <p className="text-base text-muted-foreground">Keep playing — your games still count.</p>
           </div>
@@ -224,7 +229,7 @@ export function LeaderboardScreen({
 
                 {state.board.notEnough.length > 0 && (
                   <section className="mt-5 flex flex-col gap-1.5" aria-labelledby="not-enough-h">
-                    <h3 id="not-enough-h" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
+                    <h3 id="not-enough-h" className="text-base font-bold">
                       Not enough games yet
                     </h3>
                     <ol className="flex flex-col gap-1.5">

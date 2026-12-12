@@ -24,17 +24,13 @@ export const CATEGORIES: { id: LeaderboardCategory; chip: string; title: string 
   { id: "wins", chip: "Wins", title: "Most wins" },
   { id: "win_pct", chip: "Win %", title: "Best win %" },
   { id: "point_diff", chip: "+/-", title: "Point difference" },
-  { id: "streak", chip: "🔥 Streak", title: "Hot streak" },
+  { id: "streak", chip: "Streak", title: "Hot streak" },
   { id: "games", chip: "Games", title: "Iron player" },
   { id: "partners", chip: "Partners", title: "Social butterfly" },
 ];
 
 export function isCategory(v: string | null | undefined): v is LeaderboardCategory {
   return CATEGORIES.some((c) => c.id === v);
-}
-
-export function medal(rank: number): string {
-  return rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : "";
 }
 
 export function formatDiff(n: number): string {
@@ -55,7 +51,7 @@ export function categoryValue(category: LeaderboardCategory, r: LeaderboardRow):
     case "point_diff":
       return formatDiff(r.point_diff);
     case "streak":
-      return `🔥${r.longest_streak}`;
+      return `${r.longest_streak}`;
     case "games":
       return `${r.games}`;
     case "partners":

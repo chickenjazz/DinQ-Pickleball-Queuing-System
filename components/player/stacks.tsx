@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Link2, Pause } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ function MemberList({ st }: { st: MyStackView }) {
               m.ready ? "bg-court text-line" : "bg-warn text-ink",
             )}
           >
-            {m.ready ? "✓" : "⏸"}
+            {m.ready ? <Check className="size-4" /> : <Pause className="size-4" />}
           </span>
           <span className={cn("min-w-0 flex-1 truncate", m.isMe && "font-bold")}>{m.name}</span>
           <span className="shrink-0 text-sm font-semibold text-muted-foreground">
@@ -98,8 +99,9 @@ export function MyStackCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
-            🔗 {pair ? "Partners" : "My stack"} · {stackStatusLabel(st)}
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+            <Link2 aria-hidden className="size-4" />
+            {pair ? "Partners" : "My stack"}, {stackStatusLabel(st).toLowerCase()}
           </p>
           <p className="text-xl leading-snug font-bold">{stackHeadline(st)}</p>
         </div>

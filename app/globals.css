@@ -18,6 +18,10 @@
   --paper: #f6f7f2;
   --warn: #f59e0b;
   --danger: #dc2626;
+  /* Sides of the net. Sky and rose stay apart for red-green colour blindness and on
+     both paper and night-court greens; text sits on their tints, never on them. */
+  --team-a: #2b8fe0;
+  --team-b: #e8487a;
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -93,6 +97,8 @@
   --color-paper: var(--paper);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
+  --color-team-a: var(--team-a);
+  --color-team-b: var(--team-b);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -138,6 +144,13 @@
   /* Type scale (DESIGN §2): 14 / 16 / 20 / 28 / 40 / 72 (TV) */
   --text-tv: 4.5rem;
   --text-tv--line-height: 1.05;
+}
+
+/* The net between two teams: a thin mesh band (components/ui/team.tsx). */
+@utility net-mesh {
+  background-image:
+    repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-45deg, currentColor 0 1px, transparent 1px 5px);
 }
 
 /* Tabular numerals for positions, timers and scores. */

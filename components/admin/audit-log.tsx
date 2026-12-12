@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -42,8 +43,8 @@ export function AuditLog({ sessionId }: { sessionId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/admin" className="text-muted-foreground underline">
-          ← Sessions
+        <Link href="/admin" className="flex h-11 items-center gap-1 text-muted-foreground hover:text-foreground">
+          <ArrowLeft aria-hidden className="size-5" /> Sessions
         </Link>
         <h1 className="text-[1.75rem] font-bold">Audit log{title ? ` · ${title}` : ""}</h1>
         <div className="ml-auto flex gap-2">

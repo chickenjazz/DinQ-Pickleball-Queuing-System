@@ -1,6 +1,5 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -244,61 +243,6 @@ export function CourtTagInput({
             </button>
           );
         })}
-      </div>
-    </div>
-  );
-}
-
-/** Two big score steppers (0–30), used by End match and Set score. */
-export function ScoreSteppers({
-  a,
-  b,
-  onChange,
-  labelA = "Team A",
-  labelB = "Team B",
-}: {
-  a: number;
-  b: number;
-  onChange: (a: number, b: number) => void;
-  labelA?: string;
-  labelB?: string;
-}) {
-  return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-      <Stepper label={labelA} value={a} onChange={(v) => onChange(v, b)} />
-      <span className="text-2xl font-bold text-muted-foreground">–</span>
-      <Stepper label={labelB} value={b} onChange={(v) => onChange(a, v)} />
-    </div>
-  );
-}
-
-function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
-  const set = (v: number) => onChange(Math.max(0, Math.min(30, v)));
-  return (
-    <div className="flex flex-col items-center gap-2" role="group" aria-label={`${label} score`}>
-      <span className="max-w-full truncate text-sm font-semibold text-muted-foreground">{label}</span>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => set(value - 1)}
-          disabled={value <= 0}
-          aria-label={`${label} minus one`}
-          className="grid size-12 place-items-center rounded-full border text-xl disabled:opacity-40"
-        >
-          <Minus className="size-5" />
-        </button>
-        <output className="w-14 text-center text-4xl font-bold tabular" aria-label={`${label} score value`}>
-          {value}
-        </output>
-        <button
-          type="button"
-          onClick={() => set(value + 1)}
-          disabled={value >= 30}
-          aria-label={`${label} plus one`}
-          className="grid size-12 place-items-center rounded-full border text-xl disabled:opacity-40"
-        >
-          <Plus className="size-5" />
-        </button>
       </div>
     </div>
   );

@@ -1,7 +1,22 @@
 "use client";
 
 import { useDroppable } from "@dnd-kit/core";
-import { MoreVertical } from "lucide-react";
+import {
+  BellRing,
+  Check,
+  CheckCheck,
+  Circle,
+  CircleStop,
+  ClipboardCheck,
+  Megaphone,
+  MoreHorizontal,
+  PhoneOff,
+  Repeat,
+  Timer,
+  X,
+} from "lucide-react";
+
+import { Net, TeamDot, TeamSide, type TeamId } from "@/components/ui/team";
 
 import type { ConsolePlayer, CourtView, SlotPlayer } from "@/lib/admin/console-view";
 import { formatClock, formatRating } from "@/lib/admin/format";
@@ -14,12 +29,19 @@ export interface CourtActions {
   assign: (courtId: string) => void;
   clearDraft: (courtId: string) => void;
   clearSlot: (courtId: string, slot: number) => void;
-  endMatch: (court: CourtView) => void;
+  /** "score" opens the score pad; "none" ends the match without one. */
+  endMatch: (court: CourtView, mode: "score" | "none") => void;
   substitute: (court: CourtView) => void;
   checkIn: (matchId: string, player: SlotPlayer) => void;
+  checkInAll: (court: CourtView) => void;
+  confirmScore: (court: CourtView) => void;
 }
 
-/** One court on the console grid: EMPTY (drop slots + Fill), CALLING (check-in dots), IN PLAY (timer). */
+/**
+ * One court on the console grid: EMPTY (drop slots + Fill), CALLING (tap a name to
+ * check them in, or Check in all), IN PLAY (timer + Enter score). Both teams sit on
+ * either side of the net in their team colour.
+ */
 export function CourtCard({
   court,
   draft,
@@ -40,7 +62,7 @@ export function CourtCard({
   const m = court.match;
   const waitingOnYou = court.state === "empty" && autoFillOff && !paused;
   const calling = court.state === "calling";
-  const callingWalkIn = calling && (m?.callOut.length ?? 0) > 0;
+  const callOut = calling ? (m?.callOut ?? []) : [];
 
   return (
     <article
@@ -48,95 +70,110 @@ export function CourtCard({
       data-testid={`court-${court.label}`}
       data-state={court.state}
       className={cn(
-        "flex min-h-56 flex-col rounded-xl border-2 p-3 transition-colors",
-        court.state === "empty" && !waitingOnYou && "border-dashed border-border bg-card",
-        waitingOnYou && "border-solid border-ball bg-ball/15 shadow-md ring-2 ring-ball/60",
-        court.state === "in_play" && "border-court bg-court text-line",
-        calling && !callingWalkIn && "border-ball bg-court-2 text-line",
-        callingWalkIn && "animate-pulse border-warn bg-ball text-ink motion-reduce:animate-none",
+        "flex min-h-56 flex-col gap-2 rounded-xl border-2 bg-card p-3",
+        court.state === "empty" && !waitingOnYou && "border-dashed border-border",
+        waitingOnYou && "border-solid border-court ring-2 ring-court/25",
+        court.state === "in_play" && "border-court",
+        calling && "border-ball ring-4 ring-ball/35",
       )}
     >
       <header className="flex items-center gap-2">
         <h3 className="text-lg font-bold">{court.label}</h3>
         {court.tag ? (
           <span
-            className="max-w-[10rem] truncate rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold dark:bg-white/10"
+            className="max-w-[10rem] truncate rounded-full bg-muted px-2 py-0.5 text-xs font-semibold"
             data-testid="court-tag"
             title={`Tag: ${court.tag}`}
           >
             {court.tag}
           </span>
         ) : null}
-        <span className="ml-auto text-sm font-bold tracking-wide uppercase">
-          {court.state === "empty" ? "Empty" : calling ? "Calling" : "In play"}
+        <span className="ml-auto flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
+          {court.state === "empty" ? (
+            "Empty"
+          ) : calling ? (
+            <>
+              <BellRing aria-hidden className="size-4 text-foreground" />
+              <span className="text-foreground">Calling</span>
+            </>
+          ) : (
+            <>
+              <Timer aria-hidden className="size-4" />
+              <span className="sr-only">In play</span>
+            </>
+          )}
         </span>
-        {m ? (
-          <Menu
-            label={`${court.label} menu`}
-            trigger={
-              <button className="-mr-1 grid size-11 place-items-center rounded-full hover:bg-black/10">
-                <MoreVertical className="size-5" />
-              </button>
-            }
-          >
-            <MenuItem onSelect={() => actions.endMatch(court)}>End match…</MenuItem>
-            <MenuItem onSelect={() => actions.substitute(court)}>Substitute…</MenuItem>
-          </Menu>
+        {m && calling ? (
+          <span className="text-xl font-bold tabular" aria-label="Time left to check in">
+            {formatClock(m.checkinRemainingMs ?? 0)}
+          </span>
+        ) : m ? (
+          <span className="text-xl font-bold tabular" aria-label="Time in play">
+            {formatClock(m.elapsedMs)}
+          </span>
         ) : null}
       </header>
 
-      {court.lastScore ? (
-        <p
-          className={cn(
-            "mt-2 flex flex-wrap items-baseline gap-x-2 rounded-lg px-3 py-1.5 text-sm",
-            court.state === "empty" ? "bg-court/10" : "bg-black/15",
-          )}
-          data-testid="last-score"
-          role="status"
-        >
-          <span className="font-semibold">Last game</span>
-          <strong className="text-lg tabular">
-            {court.lastScore.a}–{court.lastScore.b}
-          </strong>
-          <span className="truncate opacity-80">
-            {court.lastScore.teamA.join(" · ")} vs {court.lastScore.teamB.join(" · ")}
-          </span>
-          {!court.lastScore.confirmed ? <span className="text-xs font-semibold opacity-80">awaiting confirm</span> : null}
-        </p>
-      ) : null}
+      {court.lastScore ? <LastScoreStrip court={court} busy={busy} onConfirm={() => actions.confirmScore(court)} /> : null}
 
-      {callingWalkIn ? (
-        <p className="mt-2 rounded-lg bg-ink px-3 py-2 text-lg font-bold text-ball" role="status">
-          📢 Call out: {m!.callOut.join(", ")}
+      {callOut.length > 0 ? (
+        <p className="flex items-center gap-2 rounded-lg bg-ink px-3 py-2 text-base font-bold text-ball" role="status">
+          <Megaphone aria-hidden className="size-5 shrink-0" />
+          <span>Call out {callOut.join(", ")}</span>
         </p>
       ) : null}
 
       {m ? (
         <>
-          <div className="mt-2 grid flex-1 grid-cols-1 content-center gap-1">
-            <TeamLine players={m.teamA} />
-            <div className="flex items-center gap-2 text-xs font-bold opacity-70">
-              <span className="h-px flex-1 bg-current" /> vs <span className="h-px flex-1 bg-current" />
-            </div>
-            <TeamLine players={m.teamB} />
+          <div className="flex flex-1 flex-col justify-center overflow-hidden rounded-lg">
+            <TeamPanel team="A" players={m.teamA} calling={calling} busy={busy} onCheckIn={(p) => actions.checkIn(m.id, p)} />
+            <Net className="text-foreground" />
+            <TeamPanel team="B" players={m.teamB} calling={calling} busy={busy} onCheckIn={(p) => actions.checkIn(m.id, p)} />
           </div>
-          <footer className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="text-2xl font-bold tabular" aria-label="Elapsed">
-              {calling ? <span className="mr-1 text-sm font-semibold">called</span> : null}
-              {formatClock(m.elapsedMs)}
-            </span>
-            {calling && m.checkinRemainingMs != null ? (
-              <span className="ml-auto text-sm font-semibold tabular">
-                {formatClock(m.checkinRemainingMs)} to check in
-              </span>
-            ) : null}
+          <footer className="flex items-center gap-2">
             {calling ? (
-              <div className="flex w-full gap-2" aria-label={`${m.checkedInCount} of 4 checked in`}>
-                {[...m.teamA, ...m.teamB].map((p) => (
-                  <CheckInDot key={p.id} player={p} onTap={() => actions.checkIn(m.id, p)} />
-                ))}
-              </div>
-            ) : null}
+              <>
+                <span
+                  className="flex items-baseline gap-1 text-sm font-semibold whitespace-nowrap text-muted-foreground"
+                  data-testid="checked-in-count"
+                  aria-label={`${m.checkedInCount} of 4 checked in`}
+                >
+                  <span className="text-lg font-bold text-foreground tabular">{m.checkedInCount}/4</span>
+                </span>
+                <button
+                  disabled={busy}
+                  onClick={() => actions.checkInAll(court)}
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-court px-3 font-semibold whitespace-nowrap text-line disabled:opacity-60"
+                >
+                  <CheckCheck aria-hidden className="size-5" />
+                  Check in all
+                </button>
+              </>
+            ) : (
+              <button
+                disabled={busy}
+                onClick={() => actions.endMatch(court, "score")}
+                className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-court font-semibold text-line disabled:opacity-60"
+              >
+                <ClipboardCheck aria-hidden className="size-5" />
+                Enter score
+              </button>
+            )}
+            <Menu
+              label={`${court.label} menu`}
+              trigger={
+                <button className="grid size-11 shrink-0 place-items-center rounded-full border hover:bg-muted">
+                  <MoreHorizontal className="size-5" />
+                </button>
+              }
+            >
+              <MenuItem onSelect={() => actions.substitute(court)}>
+                <Repeat aria-hidden className="size-4" /> Substitute…
+              </MenuItem>
+              <MenuItem onSelect={() => actions.endMatch(court, "none")}>
+                <CircleStop aria-hidden className="size-4" /> End without score…
+              </MenuItem>
+            </Menu>
           </footer>
         </>
       ) : (
@@ -146,43 +183,93 @@ export function CourtCard({
   );
 }
 
-function TeamLine({ players }: { players: SlotPlayer[] }) {
+function LastScoreStrip({ court, busy, onConfirm }: { court: CourtView; busy: boolean; onConfirm: () => void }) {
+  const s = court.lastScore!;
   return (
-    <p className="flex flex-wrap items-baseline gap-x-2 text-lg leading-tight font-semibold">
-      {players.map((p, i) => (
-        <span key={p.id} className="whitespace-nowrap">
-          {p.isWalkIn ? <span aria-label="walk-in">📵</span> : null}
-          {p.name}
-          <span className="ml-1 text-xs font-normal opacity-75 tabular">{formatRating(p.rating)}</span>
-          {i < players.length - 1 ? <span className="ml-2 opacity-60">·</span> : null}
-        </span>
-      ))}
-    </p>
+    <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-1.5 text-sm" data-testid="last-score" role="status">
+      <span className="text-muted-foreground">Last</span>
+      <strong className="text-base tabular">
+        {s.a}–{s.b}
+      </strong>
+      <span className="min-w-0 flex-1 truncate">
+        <TeamDot team="A" className="mr-1" />
+        {s.teamA.join(" & ")} <span className="text-muted-foreground">vs</span> <TeamDot team="B" className="mr-1" />
+        {s.teamB.join(" & ")}
+      </span>
+      {s.confirmed ? (
+        <Check aria-label="Confirmed" className="size-4 shrink-0 text-court" />
+      ) : (
+        <button
+          disabled={busy}
+          onClick={onConfirm}
+          className="h-8 shrink-0 rounded-full bg-court px-3 text-sm font-semibold text-line disabled:opacity-60"
+        >
+          Confirm
+        </button>
+      )}
+    </div>
   );
 }
 
-function CheckInDot({ player, onTap }: { player: SlotPlayer; onTap: () => void }) {
-  const base = "relative grid size-11 place-items-center rounded-full border-2 text-sm font-bold";
+function TeamPanel({
+  team,
+  players,
+  calling,
+  busy,
+  onCheckIn,
+}: {
+  team: TeamId;
+  players: SlotPlayer[];
+  calling: boolean;
+  busy: boolean;
+  onCheckIn: (p: SlotPlayer) => void;
+}) {
+  return (
+    <TeamSide team={team} className="flex flex-wrap items-center gap-1.5 px-2.5 py-2" aria-label={`Team ${team}`}>
+      {players.map((p) =>
+        calling ? (
+          <CheckInChip key={p.id} player={p} busy={busy} onTap={() => onCheckIn(p)} />
+        ) : (
+          <span key={p.id} className="flex items-baseline gap-1 pr-2 text-lg leading-tight font-semibold whitespace-nowrap">
+            {p.isWalkIn ? <PhoneOff aria-label="No phone" className="size-3.5 self-center text-muted-foreground" /> : null}
+            {p.name}
+            <span className="text-xs font-normal text-muted-foreground tabular">{formatRating(p.rating)}</span>
+          </span>
+        ),
+      )}
+    </TeamSide>
+  );
+}
+
+/** A player on a calling court: green with a check once in, outlined and tappable until then. */
+function CheckInChip({ player, busy, onTap }: { player: SlotPlayer; busy: boolean; onTap: () => void }) {
+  const base = "flex h-10 items-center gap-1.5 rounded-full border-2 pr-3 pl-2 text-base font-semibold whitespace-nowrap";
   if (player.checkedIn) {
     return (
-      <span className={cn(base, "border-current bg-current/20")} title={`${player.name} checked in`}>
-        ✓
+      <span className={cn(base, "border-court bg-court text-line")} data-checked-in="true">
+        <Check aria-hidden className="size-4" />
+        {player.name}
+        <span className="sr-only">checked in</span>
       </span>
     );
   }
-  if (player.isWalkIn) {
-    return (
-      <button
-        onClick={onTap}
-        className={cn(base, "border-ink bg-white text-ink shadow")}
-        aria-label={`Check in ${player.name}`}
-        title={`Check in ${player.name}`}
-      >
-        📵
-      </button>
-    );
-  }
-  return <span className={cn(base, "border-current opacity-60")} title={`${player.name}: waiting`} />;
+  return (
+    <button
+      disabled={busy}
+      onClick={onTap}
+      data-checked-in="false"
+      className={cn(base, "border-dashed border-foreground/40 bg-card hover:border-court disabled:opacity-60")}
+      aria-label={`Check in ${player.name}`}
+      title={`Check in ${player.name}`}
+    >
+      {player.isWalkIn ? (
+        <PhoneOff aria-hidden className="size-4 text-muted-foreground" />
+      ) : (
+        <Circle aria-hidden className="size-4 text-muted-foreground" />
+      )}
+      {player.name}
+    </button>
+  );
 }
 
 function EmptyCourt({
@@ -202,17 +289,17 @@ function EmptyCourt({
 }) {
   const filled = draft.filter(Boolean).length;
   return (
-    <div className="mt-2 flex flex-1 flex-col gap-2">
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <div className="flex flex-col gap-1.5">
+    <div className="flex flex-1 flex-col gap-2">
+      <div className="grid grid-cols-[1fr_auto_1fr] gap-1.5">
+        <TeamSide team="A" className="flex flex-col gap-1.5 rounded-l-lg p-1.5" aria-label="Team A">
           <Slot courtId={court.courtId} index={0} player={draft[0]} onClear={actions.clearSlot} />
           <Slot courtId={court.courtId} index={1} player={draft[1]} onClear={actions.clearSlot} />
-        </div>
-        <span className="text-xs font-bold text-muted-foreground">vs</span>
-        <div className="flex flex-col gap-1.5">
+        </TeamSide>
+        <Net orientation="vertical" className="text-foreground" />
+        <TeamSide team="B" edge="right" className="flex flex-col gap-1.5 rounded-r-lg p-1.5" aria-label="Team B">
           <Slot courtId={court.courtId} index={2} player={draft[2]} onClear={actions.clearSlot} />
           <Slot courtId={court.courtId} index={3} player={draft[3]} onClear={actions.clearSlot} />
-        </div>
+        </TeamSide>
       </div>
       <div className="mt-auto flex gap-2">
         {filled === 4 ? (
@@ -263,15 +350,15 @@ function Slot({
       ref={setNodeRef}
       data-testid={`slot-${index}`}
       className={cn(
-        "flex h-10 items-center rounded-lg border-2 border-dashed px-2 text-sm",
+        "flex h-10 items-center rounded-md border-2 border-dashed bg-card px-2 text-sm",
         isOver ? "border-court bg-court/15" : "border-border",
-        player && "border-solid border-court bg-court/10",
+        player && "border-solid border-court",
       )}
     >
       {player ? (
         <>
-          <span className="truncate font-semibold">
-            {player.isWalkIn ? "📵" : ""}
+          <span className="flex min-w-0 items-center gap-1 truncate font-semibold">
+            {player.isWalkIn ? <PhoneOff aria-label="No phone" className="size-3.5 shrink-0 text-muted-foreground" /> : null}
             {player.name}
           </span>
           <button
@@ -279,11 +366,11 @@ function Slot({
             className="ml-auto grid size-8 place-items-center rounded-full hover:bg-black/10"
             aria-label={`Remove ${player.name}`}
           >
-            ×
+            <X className="size-4" />
           </button>
         </>
       ) : (
-        <span className="text-muted-foreground">Drop player</span>
+        <span className="truncate text-muted-foreground">Drop here</span>
       )}
     </div>
   );

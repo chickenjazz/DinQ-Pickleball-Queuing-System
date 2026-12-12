@@ -115,7 +115,9 @@ test("organizer runs a session end to end", async ({ page }) => {
 
   await page.waitForURL(/\/admin\/sessions\/[0-9a-f-]{36}$/);
   sessionId = page.url().split("/").pop()!;
-  await expect(page.getByTestId("session-status")).toHaveText(/LIVE/);
+  // A running session shows no status badge; only Paused is called out.
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(page.getByTestId("session-status")).toHaveCount(0);
   await expect(page.getByTestId("court-Court 1")).toBeVisible();
   await expect(page.getByTestId("court-Court 3")).toHaveCount(0);
 
@@ -182,24 +184,26 @@ test("organizer runs a session end to end", async ({ page }) => {
 
   // Calling court with walk-ins: yellow card + "Call out".
   await expect(court1).toHaveAttribute("data-state", "calling");
-  await expect(court1.getByRole("status")).toContainText("Call out:");
-  await expect(page.getByText("Everyone's playing 🎾")).toBeVisible();
+  await expect(court1.getByRole("status")).toContainText("Call out");
+  await expect(page.getByText("Everyone's playing")).toBeVisible();
   await page.screenshot({ path: join(SHOTS, "admin-console-calling.png") });
 
   // Check one walk-in in on their behalf.
   await court1.getByRole("button", { name: /Check in / }).first().click();
   await expect(court1.getByLabel(/1 of 4 checked in/)).toBeVisible();
+  await expect(court1.getByTestId("checked-in-count")).toContainText("1/4");
 
   // --- End match ----------------------------------------------------------
   const fillAfterEnd = page.waitForRequest((r) => r.url().endsWith(`/api/sessions/${sessionId}/fill`), { timeout: 10_000 });
   await court1.getByRole("button", { name: "Court 1 menu" }).click();
-  await page.getByRole("menuitem", { name: "End match" }).click();
+  await page.getByRole("menuitem", { name: "End without score…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "End match" }).click();
   await fillAfterEnd; // the caller POSTs /fill after freeing a court
   await expect(court1).toHaveAttribute("data-state", /empty|calling/);
 
   // --- Audit log ------------------------------------------------------------
-  await page.getByRole("link", { name: "Audit log" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Audit log" }).click();
   // First visit compiles the audit route on a cold dev server.
   await expect(page.getByRole("heading", { name: /Audit log/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("cell", { name: "Match ended early" })).toBeVisible();

@@ -30,10 +30,7 @@ export function NotStaff({ email, onCreated }: { email: string | null; onCreated
 
   return (
     <div className="mx-auto mt-6 w-full max-w-md rounded-xl border bg-card p-6 shadow-sm">
-      <p className="text-5xl" aria-hidden>
-        🎾
-      </p>
-      <h1 className="mt-3 text-[1.75rem] leading-tight font-bold">Ask the club owner to add you</h1>
+      <h1 className=" text-[1.75rem] leading-tight font-bold">Ask the club owner to add you</h1>
       <p className="mt-2 text-muted-foreground">
         {email ? <strong className="text-foreground">{email}</strong> : "This account"} isn&apos;t an organizer at any
         venue yet. Once the owner adds you as staff, reload this page.

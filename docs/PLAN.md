@@ -40,7 +40,7 @@
 - [ ] `/api/sessions/[id]/assign` with an advisory lock, and auto-fill triggers.
 - [ ] Realtime hook `useSessionChannel` with a reconnect banner.
 - [ ] `/admin`: session setup. `/admin/sessions/[id]`: live console with Fill, End, Undo, Pause, Walk-in, Kick, and drag-to-assign.
-- [ ] `/display/[id]`: TV board with the rotating QR.
+- [ ] `/display/[id]`: TV board with the join QR.
 - [ ] Check-in timer plus `expire_calls` (organizer client loop plus cron).
 - [ ] Audit log writes.
 
@@ -126,6 +126,8 @@
 - 2026-12-11: **Breaks freeze wait credit.** "Can't play now" carries no penalty. The break timeout (default 45 min) turns into `left`. Rejoining after leaving goes to the back of the line.
 - 2026-12-11: **No "winners stay" courts.**
 - 2026-12-11: **Walk-ins are added by the organizer** (and by kiosk in phase 2). They get a claim code to link a phone later. Anyone can view the board in watch mode.
+- 2026-12-12: **The join QR lasts the whole session.** Rotating every 10 minutes didn't stop much (joining already needs a live session, and the organizer can kick) but it broke printed codes. Staff can replace a leaked code; the old one dies at once.
+- 2026-12-12: **UX pass.** Teams are shown on either side of a net in sky and rose everywhere. Icons replace emoji. Nothing flashes. The organizer gets Enter score on the card, Check in all, check-in chips with a count, and one-tap Confirm for reported scores. The score pad takes three taps.
 
 ## Definition of done (every phase)
 - Unit tests for engine and RPC logic. Playwright E2E for the join → play → score loop.

@@ -176,11 +176,11 @@ test.describe("public board", () => {
     const courts = page.getByTestId("court");
     await expect(courts).toHaveCount(2);
     await expect(courts.nth(0)).toHaveAttribute("data-calling", "true");
-    await expect(courts.nth(0)).toContainText("CALLING");
+    await expect(courts.nth(0)).toContainText("Calling");
     await expect(courts.nth(1)).toHaveAttribute("data-calling", "false");
     for (const n of ["Eli", "Fay", "Gus", "Hal"]) await expect(courts.nth(1)).toContainText(n);
 
-    // Walk-in is called first with the 📢 marker.
+    // Walk-in is called first with the megaphone marker.
     const firstName = courts.nth(0).getByTestId("court-player").first();
     await expect(firstName).toContainText("Wanda");
     await expect(firstName).toHaveAttribute("data-walk-in", "true");

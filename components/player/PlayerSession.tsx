@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, ChevronRight, Ellipsis, Pause } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -173,7 +174,7 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
     setAnswered((a) => [...a, matchId]);
     return run(
       () => confirmScore(supabase(), matchId, agree),
-      agree ? "Score confirmed ✓" : "Disputed — the organizer will sort it out",
+      agree ? "Score confirmed" : "Disputed. The organizer will settle it.",
     );
   };
 
@@ -231,7 +232,7 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
         body="Scan the QR code at the venue to join the queue."
         action={
           <Link href={`/watch/${sessionId}`} className="text-lg font-semibold text-court underline dark:text-ball">
-            Just watching →
+            Just watching <ChevronRight aria-hidden className="inline size-5 align-[-0.2em]" />
           </Link>
         }
       />
@@ -272,14 +273,14 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
         disabled={busy}
         className="h-11 rounded-full bg-line px-4 text-base font-bold text-court hover:bg-line/85"
       >
-        ⏸ Break
+        <Pause aria-hidden className="size-4" /> Break
       </Button>
       <Button
         onClick={() => setMenuOpen(true)}
         aria-label="More options"
         className="h-11 w-11 rounded-full bg-court-2 text-2xl leading-none text-line hover:bg-court-2/80"
       >
-        ⋯
+        <Ellipsis className="size-6" />
       </Button>
     </div>
   ) : null;
@@ -401,6 +402,7 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
         <ScoreSheet
           open={scoreOpen}
           onOpenChange={setScoreOpen}
+          myTeam={view.myMatch.myTeam}
           teammates={view.myMatch.teammates}
           opponents={view.myMatch.opponents}
           busy={busy}
@@ -431,7 +433,7 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
                   className={cn(bigButton, "justify-between border-2 px-6", selected && "border-court bg-court text-line hover:bg-court-2 hover:text-line")}
                 >
                   <span>{tag ?? "Any court"}</span>
-                  {selected && <span aria-hidden>✓</span>}
+                  {selected && <Check aria-hidden className="size-5" />}
                 </Button>
               );
             })}

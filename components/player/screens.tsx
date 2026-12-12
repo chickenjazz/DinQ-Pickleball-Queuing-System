@@ -1,9 +1,11 @@
 "use client";
 
+import { BellRing, Check, Link2, Trophy } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Net, TeamSide, type TeamId } from "@/components/ui/team";
 import type { QueueView } from "@/lib/player/deriveQueueView";
 import { formatClock, formatEta, teamLabel } from "@/lib/player/format";
 import { cn } from "@/lib/utils";
@@ -69,7 +71,7 @@ export function WaitingScreen({
       {cards}
 
       <section aria-labelledby="courts-h" className="flex flex-col gap-2">
-        <h2 id="courts-h" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
+        <h2 id="courts-h" className="text-base font-bold">
           Courts
         </h2>
         <CourtList courts={view.courts} now={now} />
@@ -77,8 +79,8 @@ export function WaitingScreen({
 
       {view.upNext.length > 0 && (
         <section aria-labelledby="next-h" className="flex flex-col gap-2">
-          <h2 id="next-h" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">
-            Up next <span className="normal-case">· {view.queueLength} waiting</span>
+          <h2 id="next-h" className="flex items-baseline justify-between text-base font-bold">
+            Up next <span className="text-sm font-semibold text-muted-foreground tabular">{view.queueLength} waiting</span>
           </h2>
           <ol className="flex flex-col gap-1.5">
             {view.upNext.map((group, i) => (
@@ -105,17 +107,17 @@ export function WaitingScreen({
   );
 }
 
-/** 🏆 Leaderboard and stack links under the greeting. */
+/** Leaderboard and stack links under the greeting. */
 export function QueueLinks({ sessionId, stacksVisible }: { sessionId: string; stacksVisible: boolean }) {
   const pill = "flex h-11 items-center gap-1.5 rounded-full border-2 px-4 text-base font-bold";
   return (
     <nav aria-label="Session" className="mb-4 flex flex-wrap gap-2">
       <Link href={`/s/${sessionId}/leaderboard`} className={pill}>
-        🏆 Leaderboard
+        <Trophy aria-hidden className="size-5" /> Leaderboard
       </Link>
       {stacksVisible && (
         <Link href={`/s/${sessionId}/stack`} className={pill}>
-          🔗 Stack with friends
+          <Link2 aria-hidden className="size-5" /> Stack with friends
         </Link>
       )}
     </nav>
@@ -123,7 +125,7 @@ export function QueueLinks({ sessionId, stacksVisible }: { sessionId: string; st
 }
 
 // ---------------------------------------------------------------------------
-// Court call (DESIGN §3.3): full-screen ball yellow.
+// Court call (DESIGN §3.3): full-screen ball yellow, steady (no flashing).
 // ---------------------------------------------------------------------------
 export function CalledScreen({
   view,
@@ -143,18 +145,18 @@ export function CalledScreen({
   return (
     <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-ball px-6 py-10 text-center text-ink motion-safe:animate-in motion-safe:fade-in-0">
       <div role="alert" aria-live="assertive" className="flex flex-col items-center gap-2">
-        <p className="text-[2.5rem] leading-none font-extrabold">YOU&apos;RE UP!</p>
-        <p className="text-[4.5rem] leading-none font-extrabold tracking-tight uppercase motion-safe:animate-pulse">
-          {m.courtLabel}
-        </p>
+        <BellRing aria-hidden className="size-10" />
+        <p className="text-[2.5rem] leading-none font-extrabold">You&apos;re up</p>
+        <p className="text-[4.5rem] leading-none font-extrabold tracking-tight">{m.courtLabel}</p>
       </div>
-      <p className="text-xl font-bold">
-        {teamLabel(["You", ...m.teammates])} <span className="font-medium">vs</span> {teamLabel(m.opponents)}
-      </p>
+      <Matchup myTeam={m.myTeam} teammates={m.teammates} opponents={m.opponents} className="max-w-sm bg-line text-ink" />
 
       {m.checkedIn ? (
-        <p className="w-full max-w-sm rounded-full bg-court px-4 py-4 text-xl font-bold text-line" role="status">
-          Checked in ✓ — waiting for the others
+        <p
+          className="flex w-full max-w-sm items-center justify-center gap-2 rounded-full bg-court px-4 py-4 text-xl font-bold text-line"
+          role="status"
+        >
+          <Check aria-hidden className="size-6" /> Checked in. Waiting for the others.
         </p>
       ) : (
         <Button
@@ -162,11 +164,11 @@ export function CalledScreen({
           disabled={busy}
           className={cn(bigButton, "h-16 max-w-sm bg-court text-2xl text-line hover:bg-court-2")}
         >
-          I&apos;M HERE ✓
+          I&apos;m here
         </Button>
       )}
       <p className="text-xl font-bold tabular" aria-live="off">
-        {left > 0 ? `${formatClock(left)} to check in` : "Time's up — checking…"}
+        {left > 0 ? `${formatClock(left)} to check in` : "Time's up. Checking…"}
       </p>
       {!m.checkedIn && (
         <button
@@ -178,6 +180,34 @@ export function CalledScreen({
           Can&apos;t play now
         </button>
       )}
+    </div>
+  );
+}
+
+/** Your side of the net (with "You") above the other team's, each in its team colour. */
+function Matchup({
+  myTeam,
+  teammates,
+  opponents,
+  className,
+}: {
+  myTeam: TeamId;
+  teammates: string[];
+  opponents: string[];
+  className?: string;
+}) {
+  const them: TeamId = myTeam === "A" ? "B" : "A";
+  return (
+    <div className={cn("w-full overflow-hidden rounded-2xl text-left", className)} data-testid="matchup">
+      <TeamSide team={myTeam} className="px-5 py-4">
+        <p className="text-sm font-semibold opacity-70">Your team</p>
+        <p className="text-xl font-bold">{teamLabel(["You", ...teammates])}</p>
+      </TeamSide>
+      <Net />
+      <TeamSide team={them} className="px-5 py-4">
+        <p className="text-sm font-semibold opacity-70">Against</p>
+        <p className="text-xl font-bold">{teamLabel(opponents)}</p>
+      </TeamSide>
     </div>
   );
 }
@@ -201,16 +231,10 @@ export function OnCourtScreen({
   return (
     <div className="flex flex-1 flex-col items-center gap-6 py-4 text-center">
       <p className="text-xl font-semibold">You&apos;re playing on</p>
-      <p className="text-[3.5rem] leading-none font-extrabold text-court uppercase dark:text-ball">
+      <p className="text-[3.5rem] leading-none font-extrabold text-court dark:text-ball">
         {m?.courtLabel ?? "Court"}
       </p>
-      {m && (
-        <div className="w-full rounded-2xl bg-court p-5 text-line">
-          <p className="text-xl font-bold">{teamLabel(["You", ...m.teammates])}</p>
-          <p className="my-1 text-base font-medium text-ball">vs</p>
-          <p className="text-xl font-bold">{teamLabel(m.opponents)}</p>
-        </div>
-      )}
+      {m && <Matchup myTeam={m.myTeam} teammates={m.teammates} opponents={m.opponents} className="bg-card" />}
       {since && (
         <p className="text-[2.5rem] leading-none font-bold tabular" aria-label="Time on court">
           {formatClock(now - new Date(since).getTime())}
@@ -221,9 +245,7 @@ export function OnCourtScreen({
           Report score
         </Button>
       )}
-      <p className="text-base text-muted-foreground">
-        Either team can send the score when the game ends. The court frees up right away.
-      </p>
+      <p className="text-base text-muted-foreground">Either team can send the score when the game ends.</p>
       <p className="text-base font-semibold">
         Games today: <span className="tabular">{view.gamesToday}</span>
       </p>
@@ -329,8 +351,9 @@ export function SummaryScreen({
         <p className="text-[4.5rem] leading-none font-extrabold tabular">{view.gamesToday}</p>
         <p className="text-xl font-semibold">{view.gamesToday === 1 ? "game played today" : "games played today"}</p>
         {winsRank ? (
-          <p className="mt-3 text-lg font-bold text-ball" data-testid="wins-rank">
-            🏆 {ended ? "You finished" : "You're"} #{winsRank} in Most wins today
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-lg font-bold text-ball" data-testid="wins-rank">
+            <Trophy aria-hidden className="size-5" />
+            {ended ? "You finished" : "You're"} #{winsRank} in Most wins today
           </p>
         ) : null}
       </div>

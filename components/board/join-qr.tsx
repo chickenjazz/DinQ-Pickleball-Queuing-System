@@ -22,7 +22,8 @@ export interface JoinQrHandle {
 }
 
 /**
- * Join QR for the TV. On load and every 10 minutes it POSTs /api/sessions/[id]/qr (staff
+ * Join QR for the TV. The code lasts the whole session; on load, on a `qr_rotated`
+ * broadcast (staff replaced it) and every 10 minutes as a backstop it POSTs /api/sessions/[id]/qr (staff
  * only) and renders the returned joinUrl. Without a staff login the board still works and
  * this box explains how to get the QR.
  */

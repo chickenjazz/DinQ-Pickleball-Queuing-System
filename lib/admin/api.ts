@@ -73,8 +73,9 @@ export function createAdminApi(f: FetchLike = (...args) => fetch(...args)) {
         { method: "GET" },
       ),
 
-    /** Rotate the join token. */
-    qr: (sessionId: string) => call<QrResult>(f, `${base(sessionId)}/qr`, { method: "POST", body: "{}" }),
+    /** The session's join QR; `reset` replaces it and the old code stops working. */
+    qr: (sessionId: string, opts: { reset?: boolean } = {}) =>
+      call<QrResult>(f, `${base(sessionId)}/qr`, { method: "POST", body: JSON.stringify(opts.reset ? { reset: true } : {}) }),
 
     /** expire_calls + auto-fill of freed courts. */
     tick: (sessionId: string) => call<unknown>(f, `${base(sessionId)}/tick`, { method: "POST", body: "{}" }),

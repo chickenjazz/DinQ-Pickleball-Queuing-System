@@ -1,6 +1,10 @@
 "use client";
 
+import { BellRing, Check, Flame, Link2, Megaphone } from "lucide-react";
 import { use, useCallback, useRef, useState } from "react";
+
+import { RankBadge } from "@/components/ui/rank";
+import { Net, TeamSide, type TeamId } from "@/components/ui/team";
 
 import {
   callingCourts,
@@ -15,7 +19,6 @@ import {
   boardSettings,
   leaderboardPublic,
   leaderValue,
-  medal,
   rankedRows,
   topRows,
   TV_CATEGORIES,
@@ -37,16 +40,6 @@ import { ReconnectBanner } from "./reconnect-banner";
  * from 1280×720 up. Names are 2.5em = 40px at 1080p; calling names are 1.5× that.
  */
 const ROOT_FONT = "clamp(9px, min(1.4815vh, 0.8333vw), 32px)";
-
-const FLASH_CSS = `
-@keyframes dinq-court-flash {
-  0%, 45% { background-color: var(--ball); color: var(--ink); }
-  55%, 100% { background-color: #8fa32c; color: var(--ink); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .dinq-calling { animation: dinq-court-flash 1.4s ease-in-out infinite; }
-}
-`;
 
 export function DisplayBoard({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
@@ -98,7 +91,6 @@ export function DisplayBoard({ params }: { params: Promise<{ sessionId: string }
       style={{ fontSize: ROOT_FONT }}
       data-testid="display-board"
     >
-      <style>{FLASH_CSS}</style>
       <ReconnectBanner status={channelStatus} loaded={loaded} className="text-[1.5em]" />
       {!loaded ? (
         <DisplaySkeletonBody />
@@ -107,7 +99,7 @@ export function DisplayBoard({ params }: { params: Promise<{ sessionId: string }
       ) : !board ? (
         <FullMessage title="Can't load the board" body={error ?? "Unknown error"} onRetry={() => void reload()} />
       ) : ended ? (
-        <FullMessage title="Thanks for playing 🎾" body={`${board.session.name} has ended. See you next time!`}>
+        <FullMessage title="Thanks for playing" body={`${board.session.name} has ended. See you next time!`}>
           {showEndedLeaders && <EndedLeaders rows={topRows(endedLeaders?.wins ?? [], "wins", 3)} />}
         </FullMessage>
       ) : (
@@ -191,10 +183,10 @@ function BoardBody({
           className="flex w-[24%] min-w-0 shrink-0 flex-col rounded-[0.75em] bg-card px-[1.25em] py-[1em]"
           data-testid="up-next"
         >
-          <h2 className="text-[1.5em] font-bold tracking-widest text-ball">UP NEXT</h2>
+          <h2 className="text-[1.5em] font-bold text-ball">Up next</h2>
           {groups.length === 0 ? (
             <p className="mt-[1em] text-[2em] leading-tight font-semibold">
-              {queue.length === 0 ? "Everyone's playing 🎾" : "Waiting for more players"}
+              {queue.length === 0 ? "Everyone's playing" : "Waiting for more players"}
             </p>
           ) : (
             <ol className="mt-[0.5em] flex flex-col gap-[0.75em]">
@@ -276,16 +268,20 @@ function UpNextStack({ unit }: { unit: QueueUnit }) {
         className={cn("shrink-0 text-[1.75em]", pair ? "ml-[0.3em]" : "col-span-2 -mt-[0.2em] text-[1.25em] font-semibold text-ball")}
         aria-hidden
       >
-        {pair ? "🔗" : "🔗 Stack of 4"}
+        {pair ? <Link2 className="inline size-[1em]" /> : (
+          <span className="inline-flex items-center gap-[0.3em]">
+            <Link2 className="size-[1em]" /> Stack of 4
+          </span>
+        )}
       </span>
     </div>
   );
 }
 
 const TV_TITLES: Record<(typeof TV_CATEGORIES)[number], { title: string; unit: string }> = {
-  wins: { title: "🏆 Most wins", unit: "W–L" },
-  streak: { title: "🔥 Hot streak", unit: "wins in a row" },
-  games: { title: "💪 Iron player", unit: "games" },
+  wins: { title: "Most wins", unit: "W–L" },
+  streak: { title: "Hot streak", unit: "wins in a row" },
+  games: { title: "Iron player", unit: "games" },
 };
 
 /** Full-screen "Today's leaders": top 5 of Most wins, Hot streak and Iron player side by side. */
@@ -315,20 +311,23 @@ function LeaderColumn({ category, rows }: { category: (typeof TV_CATEGORIES)[num
       data-category={category}
     >
       <h3 className="text-[2.25em] font-black">{title}</h3>
-      <p className="text-[1.25em] font-semibold tracking-widest text-muted-foreground uppercase">{unit}</p>
+      <p className="text-[1.25em] font-semibold text-muted-foreground">{unit}</p>
       {rows.length === 0 ? (
         <p className="mt-[1em] text-[2em] text-muted-foreground">No games yet</p>
       ) : (
         <ol className="mt-[0.75em] flex flex-col gap-[0.4em]">
           {rows.map((r) => (
             <li key={`${r.rank}-${r.display_name}`} className="flex items-baseline gap-[0.5em]" data-testid="leader-row">
-              <span className="tabular w-[1.2em] shrink-0 text-[2.25em] font-bold text-ball">{r.rank}</span>
-              <span className="w-[1.3em] shrink-0 text-[2em]">{medal(r.rank)}</span>
+              <RankBadge rank={r.rank} className="self-center text-[2em]" />
               <span className="min-w-0 flex-1 truncate text-[2.5em] font-semibold">
                 <span data-testid="leader-name">{r.display_name}</span>
                 {category === "streak" && r.current_streak > 0 && (
-                  <span className="ml-[0.3em] text-[0.6em]" aria-label={`on a ${r.current_streak}-win streak`}>
-                    🔥{r.current_streak}
+                  <span
+                    className="ml-[0.3em] inline-flex items-center text-[0.6em] text-ball"
+                    aria-label={`on a ${r.current_streak}-win streak`}
+                  >
+                    <Flame aria-hidden className="size-[1em]" />
+                    {r.current_streak}
                   </span>
                 )}
               </span>
@@ -345,11 +344,11 @@ function EndedLeaders({ rows }: { rows: LeaderRow[] }) {
   if (rows.length === 0) return null;
   return (
     <section aria-label="Most wins today" className="mt-[1em] w-full max-w-[40em]" data-testid="ended-leaders">
-      <h2 className="text-[2em] font-bold text-ball">🏆 Most wins today</h2>
+      <h2 className="text-[2em] font-bold text-ball">Most wins today</h2>
       <ol className="mt-[0.5em] flex flex-col gap-[0.3em]">
         {rows.map((r) => (
           <li key={`${r.rank}-${r.display_name}`} className="flex items-baseline gap-[0.5em] text-[2.5em] font-semibold" data-testid="leader-row">
-            <span className="w-[1.3em] shrink-0">{medal(r.rank) || r.rank}</span>
+            <RankBadge rank={r.rank} className="self-center" />
             <span className="min-w-0 flex-1 truncate text-left">{r.display_name}</span>
             <span className="tabular font-bold">{leaderValue(r, "wins")}</span>
           </li>
@@ -368,8 +367,8 @@ function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
   return (
     <article
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[0.75em] border-[0.2em] px-[1.25em] py-[0.75em]",
-        calling ? "dinq-calling border-ball bg-ball text-ink" : "border-transparent bg-card",
+        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[0.75em] border-[0.2em] bg-card px-[1.25em] py-[0.75em]",
+        calling ? "border-ball" : "border-transparent",
       )}
       data-testid="court"
       data-court-label={court.label}
@@ -377,14 +376,11 @@ function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
       data-state={!m ? "empty" : calling ? "calling" : "in_play"}
     >
       <div className="flex items-baseline justify-between gap-[0.5em]">
-        <h2 className="truncate text-[1.75em] font-bold tracking-wide uppercase">
+        <h2 className="truncate text-[1.75em] font-bold">
           Court {court.label}
           {court.tag && (
             <span
-              className={cn(
-                "ml-[0.5em] rounded-full px-[0.5em] py-[0.05em] align-middle text-[0.6em] font-semibold tracking-normal normal-case",
-                calling ? "bg-ink/15" : "bg-muted text-muted-foreground",
-              )}
+              className="ml-[0.5em] rounded-full bg-muted px-[0.5em] py-[0.05em] align-middle text-[0.6em] font-semibold text-muted-foreground"
               data-testid="court-tag"
             >
               {court.tag}
@@ -392,10 +388,11 @@ function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
           )}
         </h2>
         {calling ? (
-          <span className="shrink-0 text-[1.75em] font-black tracking-widest">
-            CALLING
+          <span className="flex shrink-0 items-center gap-[0.3em] text-[1.75em] font-bold text-ball">
+            <BellRing aria-hidden className="size-[0.9em]" />
+            Calling
             {checkinLeft !== null && (
-              <span className="tabular ml-[0.5em] font-bold">
+              <span className="tabular ml-[0.3em] font-semibold text-foreground">
                 {Math.floor(checkinLeft / 60)}:{String(checkinLeft % 60).padStart(2, "0")}
               </span>
             )}
@@ -410,47 +407,46 @@ function CourtCard({ court, now }: { court: BoardCourt; now: number | null }) {
       ) : (
         <div
           className={cn(
-            "flex min-h-0 flex-1 flex-col justify-center",
-            calling ? "text-[3.75em]" : "text-[2.5em]", // 1.5× while calling
+            "mt-[0.4em] flex min-h-0 flex-1 flex-col justify-center overflow-hidden rounded-[0.4em]",
+            calling ? "text-[3.25em]" : "text-[2.5em]", // larger while calling
           )}
         >
-          <TeamLine players={teamPlayers(m, "A")} calling={calling} />
-          <div className={cn("text-[0.5em] font-semibold uppercase", calling ? "opacity-70" : "text-muted-foreground")}>
-            vs
-          </div>
-          <TeamLine players={teamPlayers(m, "B")} calling={calling} />
+          <TeamLine team="A" players={teamPlayers(m, "A")} calling={calling} />
+          <Net className="h-[0.3em] text-foreground" />
+          <TeamLine team="B" players={teamPlayers(m, "B")} calling={calling} />
         </div>
       )}
     </article>
   );
 }
 
-function TeamLine({ players, calling }: { players: BoardMatchPlayer[]; calling: boolean }) {
+function TeamLine({ team, players, calling }: { team: TeamId; players: BoardMatchPlayer[]; calling: boolean }) {
   return (
-    <p className="flex min-w-0 flex-wrap items-baseline gap-x-[0.3em] leading-[1.1] font-bold">
+    <TeamSide
+      team={team}
+      className="flex min-w-0 flex-wrap items-baseline gap-x-[0.5em] border-l-[0.15em] px-[0.4em] py-[0.25em] leading-[1.1] font-bold"
+    >
       {players.map((p, i) => (
-        <span key={`${p.display_name}-${i}`} className="flex min-w-0 items-baseline">
-          {i > 0 && <span className="mr-[0.3em] opacity-50">·</span>}
+        <span key={`${p.display_name}-${i}`} className="flex min-w-0 items-center">
+          {i > 0 && <span className="mr-[0.5em] font-semibold opacity-45">&amp;</span>}
           <span
             className="max-w-full truncate"
             data-testid="court-player"
             data-walk-in={p.is_walk_in ? "true" : "false"}
           >
             {calling && p.is_walk_in && (
-              <span aria-label="Walk-in, listen for your name" data-testid="walk-in-callout">
-                📢{" "}
-              </span>
+              <Megaphone
+                aria-label="Walk-in, listen for your name"
+                data-testid="walk-in-callout"
+                className="mr-[0.2em] inline size-[0.8em] align-[-0.05em] text-ball"
+              />
             )}
             {p.display_name}
           </span>
-          {calling && p.checked_in && (
-            <span className="ml-[0.15em] text-[0.6em]" aria-label="checked in">
-              ✓
-            </span>
-          )}
+          {calling && p.checked_in && <Check aria-label="checked in" className="ml-[0.15em] size-[0.6em] text-ball" />}
         </span>
       ))}
-    </p>
+    </TeamSide>
   );
 }
 

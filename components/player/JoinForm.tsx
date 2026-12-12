@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent } from "react";
@@ -183,12 +184,12 @@ export function JoinForm({
             <span>
               Added by the organizer? <span className="text-court underline dark:text-ball">Enter your code</span>
             </span>
-            <span aria-hidden>→</span>
+            <ChevronRight aria-hidden className="size-5 shrink-0" />
           </button>
           {session && (
             <Link href={`/watch/${session.id}`} className="flex min-h-12 items-center justify-between text-base font-semibold">
               <span>Just watching</span>
-              <span aria-hidden>→</span>
+              <ChevronRight aria-hidden className="size-5 shrink-0" />
             </Link>
           )}
         </div>

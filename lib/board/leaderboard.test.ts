@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { boardSettings, leaderValue, medal, topRows, type LeaderRow } from "./leaderboard";
+import { boardSettings, leaderValue, topRows, type LeaderRow } from "./leaderboard";
 import type { Board } from "./types";
 
 function row(name: string, over: Partial<LeaderRow> = {}): LeaderRow {
@@ -55,7 +55,7 @@ describe("boardSettings", () => {
   });
 });
 
-describe("leaderValue / topRows / medal", () => {
+describe("leaderValue / topRows", () => {
   it("formats each category", () => {
     const r = row("Ana", { wins: 5, losses: 1, win_pct: 0.8333, point_diff: 18, longest_streak: 4, games: 6, distinct_partners: 5 });
     expect(leaderValue(r, "wins")).toBe("5–1");
@@ -73,9 +73,5 @@ describe("leaderValue / topRows / medal", () => {
     expect(topRows(rows, "wins").map((r) => r.display_name)).toEqual(["A", "C"]);
     expect(topRows(rows, "streak").map((r) => r.display_name)).toEqual(["A", "C"]);
     expect(topRows(rows, "games", 2).map((r) => r.display_name)).toEqual(["A", "B"]);
-  });
-
-  it("medals for the top three", () => {
-    expect([1, 2, 3, 4].map(medal)).toEqual(["🥇", "🥈", "🥉", ""]);
   });
 });

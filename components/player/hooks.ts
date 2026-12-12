@@ -99,7 +99,7 @@ export function useCourtCallAlerts(active: boolean, callKey: string | null, cour
   useEffect(() => {
     if (!active) return;
     const original = document.title;
-    const alert = `🎾 ${courtLabel ?? "Court"}!`;
+    const alert = `${courtLabel ?? "Court"}: you're up!`;
     let on = true;
     document.title = alert;
     const t = setInterval(() => {

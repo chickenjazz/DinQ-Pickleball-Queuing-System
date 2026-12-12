@@ -154,14 +154,13 @@ test.describe("player score flow", () => {
     await expect(jess.page.getByText("You're playing on")).toBeVisible({ timeout: 15_000 });
     await jess.page.getByRole("button", { name: "Report score" }).click();
     const sheet = jess.page.getByRole("dialog", { name: "Report score" });
-    await expect(sheet.getByRole("button", { name: "Send score" })).toBeDisabled(); // 0–0 is a tie
-    for (let i = 0; i < 11; i++) await sheet.getByRole("button", { name: "Your team: add a point" }).click();
-    for (let i = 0; i < 7; i++) await sheet.getByRole("button", { name: "Them: add a point" }).click();
-    await expect(sheet.getByTestId("score-ours")).toHaveText("11");
-    await expect(sheet.getByTestId("score-theirs")).toHaveText("7");
-    await expect(sheet.getByText("You won 11–7")).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Send score" })).toBeDisabled(); // nothing picked yet
+    // Three taps: who won, the other side's points, send.
+    await sheet.getByTestId("winner-0").click();
+    await sheet.getByTestId("loser-7").click();
+    await expect(sheet.getByTestId("win-score")).toHaveText("11");
     await shot(jess.page, "player-score-sheet");
-    await sheet.getByRole("button", { name: "Send score" }).click();
+    await sheet.getByRole("button", { name: "Send 11–7" }).click();
 
     // Ended immediately: Jess is back in line.
     await expect(jess.page.getByText("Score sent — you're back in line")).toBeVisible({ timeout: 15_000 });
@@ -176,15 +175,15 @@ test.describe("player score flow", () => {
     await shot(opp.page, "player-score-confirm");
     await prompt.getByRole("button", { name: "Confirm" }).click();
     await expect(prompt).toHaveCount(0, { timeout: 15_000 });
-    await expect(opp.page.getByTestId("recent-games")).toContainText("Score confirmed ✓", { timeout: 15_000 });
-    await expect(jess.page.getByTestId("recent-games")).toContainText("Score confirmed ✓", { timeout: 20_000 });
+    await expect(opp.page.getByTestId("recent-games")).toContainText("Confirmed", { timeout: 15_000 });
+    await expect(jess.page.getByTestId("recent-games")).toContainText("Confirmed", { timeout: 20_000 });
 
     // The leaderboard counts it: Jess 1–0, pinned "You" row.
-    await jess.page.getByRole("link", { name: "🏆 Leaderboard" }).click();
+    await jess.page.getByRole("link", { name: "Leaderboard" }).click();
     await jess.page.waitForURL(`**/s/${sessionId}/leaderboard**`);
     await expect(jess.page.getByTestId("leaderboard-me")).toContainText("You (Pscr Jess)", { timeout: 15_000 });
     await expect(jess.page.getByTestId("leaderboard-me")).toContainText("1–0");
-    await expect(jess.page.getByTestId("leaderboard-row").first()).toContainText("🥇");
+    await expect(jess.page.getByTestId("leaderboard-row").first().getByLabel("Rank 1")).toBeVisible();
     await shot(jess.page, "player-leaderboard");
 
     // Win %: everyone is under the 4-game minimum.

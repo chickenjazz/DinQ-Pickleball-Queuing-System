@@ -52,7 +52,7 @@ flowchart LR
 | `/leaderboard/[venueSlug]` | Public (if enabled) | Venue board: week / month / all-time (phase 3) |
 | `/admin` | Staff | Venue dashboard, session list |
 | `/admin/sessions/[id]` | Staff | Live console |
-| `/display/[sessionId]` | Public (read-only) | TV court board + rotating QR |
+| `/display/[sessionId]` | Public (read-only) | TV court board + join QR |
 | `/api/sessions/[id]/assign` | Server | Run the engine and fill a court |
 | `/api/sessions/[id]/qr` | Server | Mint a new join token (TV rotation) |
 | `/api/cron/no-shows` | Vercel Cron | Expire unchecked-in calls (backup to the client timers) |
@@ -248,7 +248,7 @@ Rating updates:
 - **Check-in timer** (2 min, configurable). Every client shows a countdown. The authoritative expiry is `matches.called_at + checkin_seconds`, enforced by:
   - The organizer console client calling `expire_calls()` every 15 s while open.
   - Vercel Cron `/api/cron/no-shows` every minute as a backup.
-- **QR rotation:** the TV display requests a new token every N minutes (default 10). Old tokens stay valid for a grace period of 2 minutes.
+- **Join QR:** one token for the whole session (24 h lifetime, the API's cap). It stops working when the session ends, because `join_session` refuses tokens of ended sessions, so a printed code is safe to leave up. Staff can replace it from the QR dialog ("New code" → POST /qr `{ reset: true }`): the old token expires at once with no grace, and the `qr_rotated` broadcast makes every TV fetch the new one. TVs still re-check every 10 minutes as a backstop.
 - **Break timeout:** the same `expire_calls` sweep also finds players with `break_started_at` older than `sessions.break_timeout_minutes`. It sets `idle_prompted_at` and broadcasts "Still here?". If they haven't responded 5 minutes later, it sets their status to `left` (which also dissolves any stack they're in).
 
 ## 8. Security
@@ -258,7 +258,7 @@ Rating updates:
 | Players editing others' data | RLS: players can `select` session rows for sessions they joined, and `update` only their own `session_players.status` via the RPC `set_my_status` |
 | Assignment tampering | Assignment runs only server-side (service role) through `assign_court`. Clients cannot insert matches. |
 | Organizer actions | RPCs check `is_venue_staff(venue_id)` |
-| Remote joins | Hashed, expiring, rotating join tokens. Optional geofence check (phase 4). |
+| Remote joins | Hashed join tokens that die with the session; staff can replace a leaked code at once. Organizer can kick. Optional geofence check (phase 4). |
 | Walk-in claim hijack | Claim codes are valid only while the session is live, rate-limited per device (5 tries/min), and single-use. The organizer sees "claimed by device" in the audit log and can undo it. |
 | Spam joins | Supabase anon sign-in rate limit, a per-IP join rate limit in the route, optional Turnstile |
 | Score fraud | Report and confirm by opposite teams. Disputes go to the organizer. Ratings update only on confirmed scores. |

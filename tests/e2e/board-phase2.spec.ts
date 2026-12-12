@@ -1,5 +1,5 @@
 /**
- * BOARD phase 2 e2e: TV leaderboard rotation, stack grouping, court tags, watch 🏆 Today tab.
+ * BOARD phase 2 e2e: TV leaderboard rotation, stack grouping, court tags, watch leaders tab.
  * Seeds through the service-role REST API. Run with:
  *   PORT=3003 npx playwright test tests/e2e/board-phase2.spec.ts
  * Rotation uses Playwright's clock (fastForward) instead of waiting 30 s.
@@ -256,12 +256,12 @@ test.describe("board phase 2", () => {
     await expect(courts.nth(0).getByTestId("court-tag")).toHaveText("Beginners");
     await expect(courts.nth(1).getByTestId("court-tag")).toHaveText("Advanced");
 
-    // Foursome 1: Ivy, Pia + Pat 🔗, Jo. Foursome 2: the group of 4. Kai + Lu aren't a full four yet.
+    // Foursome 1: Ivy, Pia + Pat (a pair), Jo. Foursome 2: the group of 4. Kai + Lu aren't a full four yet.
     const groups = page.getByTestId("up-next-group");
     await expect(groups).toHaveCount(2);
     const pair = groups.nth(0).getByTestId("up-next-stack");
     await expect(pair).toHaveAttribute("data-stack-size", "2");
-    await expect(pair).toHaveText(/Pia\s*\+\s*Pat\s*🔗/);
+    await expect(pair).toHaveText(/Pia\s*\+\s*Pat/);
     await expect(groups.nth(0).getByTestId("up-next-name")).toHaveText(["Ivy", "Pia", "Pat", "Jo"]);
     const four = groups.nth(1).getByTestId("up-next-stack");
     await expect(four).toHaveAttribute("data-stack-size", "4");
@@ -335,7 +335,7 @@ test.describe("board phase 2", () => {
     }
   });
 
-  test("watch: court tags, stacks in line, 🏆 Today tab", async ({ browser }) => {
+  test("watch: court tags, stacks in line, Today's leaders tab", async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await page.goto(`/watch/${scored!.sessionId}`);
@@ -351,7 +351,7 @@ test.describe("board phase 2", () => {
     await expect(page.locator('[data-testid="queue-row"][data-stack="4"]')).toContainText("Gia + Gus + Gwen + Gil");
     // Ivy, Jo, Kai and Lu were called earlier, so Up next is Pia + Pat waiting for two more
     // (incomplete, not shown) and the group of 4 as a whole foursome.
-    await expect(page.getByTestId("up-next").getByTestId("up-next-stack")).toHaveText(["Gia + Gus + Gwen + Gil 🔗"]);
+    await expect(page.getByTestId("up-next").getByTestId("up-next-stack")).toHaveText(["Gia + Gus + Gwen + Gil"]);
     // Searching one member finds the whole stack.
     await page.getByTestId("name-search").fill("gwen");
     await expect(page.getByTestId("queue-row")).toHaveCount(1);

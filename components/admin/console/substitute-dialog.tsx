@@ -1,5 +1,6 @@
 "use client";
 
+import { PhoneOff } from "lucide-react";
 import { useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -50,8 +51,10 @@ export function SubstituteDialog({
                   : "h-12 rounded-lg border-2 px-3 text-left"
               }
             >
-              {p.isWalkIn ? "📵 " : ""}
-              {p.name}
+              <span className="flex items-center gap-1.5">
+                {p.isWalkIn ? <PhoneOff aria-label="No phone" className="size-4 text-muted-foreground" /> : null}
+                {p.name}
+              </span>
             </button>
           ))}
         </div>

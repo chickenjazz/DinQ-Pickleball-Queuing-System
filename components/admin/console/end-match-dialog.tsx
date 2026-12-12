@@ -3,29 +3,32 @@
 import { useState } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { QuickScore } from "@/components/ui/quick-score";
 import type { CourtView } from "@/lib/admin/console-view";
 import { errorMessage } from "@/lib/admin/format";
 
-import { ScoreSteppers } from "../controls";
-
 /**
- * Court menu → End match (US12e): "Enter score" (two steppers, counts as a
- * confirmed result) or "End without score" (ended early, never counts).
+ * Court card → "Enter score" (US12e): the score pad, counts as a confirmed result.
+ * Court menu → "End without score": ended early, never counts.
  */
 export function EndMatchDialog({
   court,
+  mode,
   onClose,
   onEnd,
 }: {
   court: CourtView | null;
+  mode: "score" | "none";
   onClose: () => void;
-  /** a/b omitted = end without a score. */
+  /** score omitted = end without a score. */
   onEnd: (court: CourtView, score?: { a: number; b: number }) => Promise<void>;
 }) {
   return (
     <Dialog open={!!court} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
-        {court ? <Body key={court.match?.id ?? court.courtId} court={court} onClose={onClose} onEnd={onEnd} /> : null}
+      <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
+        {court ? (
+          <Body key={`${court.match?.id ?? court.courtId}-${mode}`} court={court} mode={mode} onClose={onClose} onEnd={onEnd} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -33,27 +36,26 @@ export function EndMatchDialog({
 
 function Body({
   court,
+  mode,
   onClose,
   onEnd,
 }: {
   court: CourtView;
+  mode: "score" | "none";
   onClose: () => void;
   onEnd: (court: CourtView, score?: { a: number; b: number }) => Promise<void>;
 }) {
-  const inPlay = court.state === "in_play";
-  const [mode, setMode] = useState<"score" | "none">(inPlay ? "score" : "none");
-  const [a, setA] = useState(11);
-  const [b, setB] = useState(7);
+  const [score, setScore] = useState<[number, number] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const teamA = court.match?.teamA.map((p) => p.name).join(" · ") || "Team A";
-  const teamB = court.match?.teamB.map((p) => p.name).join(" · ") || "Team B";
+  const names = (team: "A" | "B") =>
+    (team === "A" ? court.match?.teamA : court.match?.teamB)?.map((p) => p.name).join(" & ") || `Team ${team}`;
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      await onEnd(court, mode === "score" ? { a, b } : undefined);
+      await onEnd(court, mode === "score" && score ? { a: score[0], b: score[1] } : undefined);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -64,41 +66,23 @@ function Body({
 
   return (
     <>
-      <DialogTitle className="text-xl font-bold">End the match on {court.label}?</DialogTitle>
+      <DialogTitle className="text-xl font-bold">
+        {mode === "score" ? `Score for ${court.label}` : `End ${court.label} without a score?`}
+      </DialogTitle>
       <DialogDescription className="text-base">
-        The court frees up and all four players go back into the queue.
+        {mode === "score"
+          ? "Saving frees the court and counts the result."
+          : "The court frees up and all four go back in the queue. The game won't count."}
       </DialogDescription>
 
-      <div role="radiogroup" aria-label="How to end" className="grid grid-cols-2 gap-2">
-        {(
-          [
-            ["score", "Enter score", "Counts on the leaderboard"],
-            ["none", "End without score", "Ended early, doesn't count"],
-          ] as const
-        ).map(([v, label, hint]) => (
-          <button
-            key={v}
-            type="button"
-            role="radio"
-            aria-checked={mode === v}
-            onClick={() => setMode(v)}
-            className={
-              mode === v
-                ? "rounded-xl border-2 border-court bg-court/10 p-3 text-left"
-                : "rounded-xl border-2 border-border bg-card p-3 text-left"
-            }
-          >
-            <span className="block font-semibold">{label}</span>
-            <span className="block text-sm text-muted-foreground">{hint}</span>
-          </button>
-        ))}
-      </div>
-
       {mode === "score" ? (
-        <div className="rounded-xl border bg-card p-4">
-          <ScoreSteppers a={a} b={b} labelA={teamA} labelB={teamB} onChange={(x, y) => (setA(x), setB(y))} />
-          {a === b ? <p className="mt-2 text-center text-sm text-muted-foreground">A game can&apos;t end in a tie.</p> : null}
-        </div>
+        <QuickScore
+          sides={[
+            { title: "Team A", names: names("A"), team: "A" },
+            { title: "Team B", names: names("B"), team: "B" },
+          ]}
+          onChange={setScore}
+        />
       ) : null}
 
       {error ? (
@@ -113,10 +97,10 @@ function Body({
         </button>
         <button
           className="h-12 rounded-full bg-court px-6 font-semibold text-line disabled:opacity-60"
-          disabled={busy || (mode === "score" && a === b)}
+          disabled={busy || (mode === "score" && !score)}
           onClick={submit}
         >
-          {busy ? "Ending…" : mode === "score" ? `End ${a}–${b}` : "End match"}
+          {busy ? "Saving…" : mode === "none" ? "End match" : score ? `Save ${score[0]}–${score[1]}` : "Save score"}
         </button>
       </div>
     </>

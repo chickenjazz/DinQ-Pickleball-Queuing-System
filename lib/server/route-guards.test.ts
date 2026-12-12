@@ -193,7 +193,20 @@ describe("staff happy paths", () => {
     const body = await res.json();
     expect(body).toMatchObject({ token: "tok123", joinUrl: "http://localhost:3004/j/tok123", rotated: true });
     expect(Date.parse(body.expiresAt)).toBeGreaterThan(Date.now());
-    expect(userRpc).toHaveBeenCalledWith("current_join_token", { session: SESSION, ttl_minutes: 10, grace_minutes: 2 });
+    // One code for the whole session (24 h cap; join refuses tokens of ended sessions).
+    expect(userRpc).toHaveBeenCalledWith("current_join_token", { session: SESSION, ttl_minutes: 1440, grace_minutes: 2 });
+  });
+
+  it("qr reset replaces the token at once: no grace, rotation forced", async () => {
+    asStaff();
+    const res = await qr(post(`/api/sessions/${SESSION}/qr`, { reset: true }), ctx());
+    expect(res.status).toBe(200);
+    expect(userRpc).toHaveBeenCalledWith("current_join_token", {
+      session: SESSION,
+      ttl_minutes: 1440,
+      grace_minutes: 0,
+      min_remaining_minutes: 1441,
+    });
   });
 
   it("tick expires calls then fills", async () => {

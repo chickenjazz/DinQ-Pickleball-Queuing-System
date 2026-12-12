@@ -249,6 +249,12 @@ export const staffRpc = {
   checkIn: async (sb: Sb, matchId: string, playerId: string) =>
     must(await sb.rpc("staff_check_in", { match: matchId, player: playerId })),
 
+  /** Checks in every player of a called match who hasn't checked in yet. */
+  checkInAll: async (sb: Sb, matchId: string) => must(await sb.rpc("staff_check_in_all", { match: matchId })),
+
+  /** A reported, unconfirmed score counts now (confirmed via staff). */
+  confirmScore: async (sb: Sb, matchId: string) => must(await sb.rpc("staff_confirm_score", { match: matchId })),
+
   kick: async (sb: Sb, sessionId: string, playerId: string) =>
     must(await sb.rpc("staff_kick", { session: sessionId, player: playerId })),
 

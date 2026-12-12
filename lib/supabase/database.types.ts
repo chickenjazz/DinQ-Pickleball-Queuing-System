@@ -833,6 +833,56 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"staff_check_in_all":
+{ Args: { "match": string }; Returns: {
+              "called_at": string,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"confirmed_via": string | null,
+"court_id": string,
+"created_at": string,
+"ended_at": string | null,
+"engine_score": number | null,
+"id": string,
+"reported_by": string | null,
+"score_a": number | null,
+"score_b": number | null,
+"session_id": string,
+"source": string,
+"started_at": string | null,
+"status": Database["public"]['Enums']["match_status"]
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "matches"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"staff_confirm_score":
+{ Args: { "match": string }; Returns: {
+              "called_at": string,
+"confirmed_at": string | null,
+"confirmed_by": string | null,
+"confirmed_via": string | null,
+"court_id": string,
+"created_at": string,
+"ended_at": string | null,
+"engine_score": number | null,
+"id": string,
+"reported_by": string | null,
+"score_a": number | null,
+"score_b": number | null,
+"session_id": string,
+"source": string,
+"started_at": string | null,
+"status": Database["public"]['Enums']["match_status"]
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "matches"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "staff_decline_stack":
 { Args: { "stack": string }; Returns: {
               "approved_at": string | null,

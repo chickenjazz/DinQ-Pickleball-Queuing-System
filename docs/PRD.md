@@ -59,7 +59,7 @@ Back in queue ← report score ← Play ← "You're up — Court 3" (check in)
 | F5 | **Organizer console** | Create the session, choose active courts, start, pause, resume, end. |
 | F6 | **Auto + manual court fill** | Auto-fill when a court frees up. "Fill court" button. Manual drag-and-drop. |
 | F7 | **Fair-rotation matching** | The longest-waiting player always plays next. Nobody sits out twice in a row. |
-| F8 | **Court TV display** | Court grid, up next, rotating join QR. |
+| F8 | **Court TV display** | Court grid, up next, join QR (one code for the whole session). |
 | F9 | **Court call alert** | Full-screen "You're up on Court N" with vibration and sound, and a check-in button. |
 | F10 | **Walk-in players** | The organizer adds a player by name and rating, no phone needed. The console marks walk-ins with a 📵 badge, and the organizer checks them in on their behalf. See [§7.1](#71-walk-ins-and-players-without-phones). |
 | F10a | **Walk-in claim code** | Each walk-in gets a 4-character code, such as `K7QM`, printed on the console. If they later get a phone, they scan the QR code, tap "Added by the organizer?" and enter the code. Their queue spot and games carry over. |

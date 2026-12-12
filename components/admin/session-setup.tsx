@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft, Check } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -146,8 +147,8 @@ export function SessionSetup({ sessionId }: { sessionId?: string }) {
       aria-label="Session setup"
     >
       <div className="flex items-center gap-3">
-        <Link href="/admin" className="text-muted-foreground underline">
-          ← Sessions
+        <Link href="/admin" className="flex h-11 items-center gap-1 text-muted-foreground hover:text-foreground">
+          <ArrowLeft aria-hidden className="size-5" /> Sessions
         </Link>
         <h1 className="text-[1.75rem] font-bold">{sessionId ? "Session setup" : "New session"}</h1>
       </div>
@@ -177,8 +178,10 @@ export function SessionSetup({ sessionId }: { sessionId?: string }) {
                   on ? "border-court bg-court text-line" : "border-border bg-card text-muted-foreground",
                 )}
               >
-                {on ? "✓ " : ""}
-                {c.label}
+                <span className="flex items-center gap-1.5">
+                  {on ? <Check aria-hidden className="size-4" /> : null}
+                  {c.label}
+                </span>
               </button>
             );
           })}

@@ -15,7 +15,7 @@ export function ClaimCodePanel({ name, code, position }: { name: string; code: s
           name
         )}
       </p>
-      <p className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">Claim code</p>
+      <p className="text-sm font-semibold text-muted-foreground">Claim code</p>
       <p
         className="rounded-xl bg-ball px-6 py-3 font-mono text-6xl font-bold tracking-[0.35em] text-ink tabular"
         aria-label={`Claim code ${code.split("").join(" ")}`}

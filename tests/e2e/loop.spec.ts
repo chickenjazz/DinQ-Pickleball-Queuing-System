@@ -203,7 +203,7 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
   const breaker = order0[8];
   const behind = order0[9];
   const bp = phones.get(breaker)!;
-  await bp.getByRole("button", { name: "⏸ Break" }).click();
+  await bp.getByRole("button", { name: "Break" }).click();
   await expect(bp.getByText("On break", { exact: true })).toBeVisible();
   await expect(phones.get(behind)!.getByTestId("position")).toHaveText("#9", { timeout: REALTIME_MS });
   await expect(tv.getByText("1 on break")).toBeVisible({ timeout: REALTIME_MS });
@@ -224,7 +224,7 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
   const court1Phones = m1.names.filter((n) => n !== WALK_IN);
   await Promise.all(
     court1Phones.map(async (n) => {
-      await expect(phones.get(n)!.getByText("YOU'RE UP!")).toBeVisible({ timeout: REALTIME_MS });
+      await expect(phones.get(n)!.getByText("You're up", { exact: true })).toBeVisible({ timeout: REALTIME_MS });
       timings[`accept→court call (${n})`] = (Date.now() - t0) / 1000;
     }),
   );
@@ -232,7 +232,7 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
   for (const n of m1.names) await expect(tvCourt("Court 1")).toContainText(n);
   await expect(court1).toHaveAttribute("data-state", "calling");
   for (const n of order0.filter((x) => !m1.names.includes(x))) {
-    if (phones.has(n)) await expect(phones.get(n)!.getByText("YOU'RE UP!")).toHaveCount(0);
+    if (phones.has(n)) await expect(phones.get(n)!.getByText("You're up", { exact: true })).toHaveCount(0);
   }
   await assertNoDoubleBooking();
   await assertPositionsAgree();
@@ -244,15 +244,15 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
   expect(tick.status()).toBe(200);
   expect(((await tick.json()) as { filled: unknown[] }).filled).toHaveLength(1);
   const m2 = (await activeMatches()).find((m) => m.court === "Court 2")!;
-  for (const n of m2.names) await expect(phones.get(n)!.getByText("YOU'RE UP!")).toBeVisible({ timeout: REALTIME_MS });
+  for (const n of m2.names) await expect(phones.get(n)!.getByText("You're up", { exact: true })).toBeVisible({ timeout: REALTIME_MS });
   await expect(court2).toHaveAttribute("data-state", "calling", { timeout: REALTIME_MS });
   await expect(tvCourt("Court 2")).toHaveAttribute("data-state", "calling", { timeout: REALTIME_MS });
   await assertNoDoubleBooking();
   await assertPositionsAgree();
 
   // --- Court 1 checks in: 3 phones + the organizer for the walk-in → IN PLAY -----
-  await expect(court1.getByRole("status")).toContainText(`Call out: ${WALK_IN}`);
-  for (const n of court1Phones) await phones.get(n)!.getByRole("button", { name: "I'M HERE ✓" }).click();
+  await expect(court1.getByRole("status")).toContainText(`Call out ${WALK_IN}`);
+  for (const n of court1Phones) await phones.get(n)!.getByRole("button", { name: "I'm here" }).click();
   await court1.getByRole("button", { name: `Check in ${WALK_IN}` }).click();
   await expect(court1).toHaveAttribute("data-state", "in_play", { timeout: REALTIME_MS });
   await expect(tvCourt("Court 1")).toHaveAttribute("data-state", "in_play", { timeout: REALTIME_MS });
@@ -268,7 +268,7 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
   await dp.getByRole("button", { name: "Can't play now" }).click();
   await expect(dp.getByText("On break", { exact: true })).toBeVisible();
   const replacement = queueBefore[0];
-  await expect(phones.get(replacement)!.getByText("YOU'RE UP!")).toBeVisible({ timeout: REALTIME_MS });
+  await expect(phones.get(replacement)!.getByText("You're up", { exact: true })).toBeVisible({ timeout: REALTIME_MS });
   timings[`decline→replacement court call (${replacement})`] = (Date.now() - t1) / 1000;
   const m2b = (await activeMatches()).find((m) => m.court === "Court 2")!;
   expect(m2b.id).toBe(m2.id);
@@ -283,10 +283,9 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
 
   // --- Organizer ends the match on court 1 --------------------------------------
   const refill = con.waitForResponse((r) => r.url().endsWith(`/api/sessions/${sessionId}/fill`) && r.request().method() === "POST");
+  // This loop ends the match without a score (court menu → End without score).
   await court1.getByRole("button", { name: "Court 1 menu" }).click();
-  await con.getByRole("menuitem", { name: "End match" }).click();
-  // Phase 2: the dialog defaults to "Enter score"; this loop ends the match without one.
-  await con.getByRole("dialog").getByRole("radio", { name: /End without score/ }).click();
+  await con.getByRole("menuitem", { name: "End without score…" }).click();
   await con.getByRole("dialog").getByRole("button", { name: "End match" }).click();
   expect((await refill).status()).toBe(200);
   const after = (await activeMatches()).find((m) => m.court === "Court 1");
@@ -294,7 +293,7 @@ test("phase-1 loop: console, phones and TV over realtime", async ({ browser }, i
     await expect(court1).toHaveAttribute("data-state", "calling", { timeout: REALTIME_MS });
     await expect(tvCourt("Court 1")).toHaveAttribute("data-state", "calling", { timeout: REALTIME_MS });
     for (const n of after.names) {
-      if (phones.has(n)) await expect(phones.get(n)!.getByText("YOU'RE UP!")).toBeVisible({ timeout: REALTIME_MS });
+      if (phones.has(n)) await expect(phones.get(n)!.getByText("You're up", { exact: true })).toBeVisible({ timeout: REALTIME_MS });
     }
   } else {
     await expect(court1).toHaveAttribute("data-state", "empty", { timeout: REALTIME_MS });

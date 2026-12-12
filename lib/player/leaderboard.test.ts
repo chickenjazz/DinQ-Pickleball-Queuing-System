@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { categoryValue, formatDiff, medal, normalizeRows, shapeLeaderboard, type LeaderboardRow } from "./leaderboard";
+import { categoryValue, formatDiff, normalizeRows, shapeLeaderboard, type LeaderboardRow } from "./leaderboard";
 
 const row = (name: string, over: Partial<LeaderboardRow> = {}): LeaderboardRow => ({
   rank: 1,
@@ -43,12 +43,10 @@ describe("leaderboard", () => {
   });
 
   it("formats", () => {
-    expect(medal(1)).toBe("🥇");
-    expect(medal(4)).toBe("");
     expect(formatDiff(5)).toBe("+5");
     expect(formatDiff(-3)).toBe("−3");
     expect(categoryValue("win_pct", row("A", { win_pct: 0.667 }))).toBe("67%");
-    expect(categoryValue("streak", row("A", { longest_streak: 4 }))).toBe("🔥4");
+    expect(categoryValue("streak", row("A", { longest_streak: 4 }))).toBe("4");
     expect(categoryValue("partners", row("A"))).toBe("3");
   });
 });

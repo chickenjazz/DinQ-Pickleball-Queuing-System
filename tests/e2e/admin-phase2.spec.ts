@@ -146,7 +146,7 @@ test("approve a pair request; it queues as one row and can be disbanded", async 
 
   const tray = page.getByTestId("requests-tray");
   await expect(tray).toBeVisible();
-  await expect(tray.getByRole("heading")).toContainText("Requests (1)");
+  await expect(tray.getByRole("heading")).toContainText("Stack requests (1)");
   await expect(tray.getByTestId("stack-request")).toContainText("Pair: OrgAna + OrgBen");
   await page.screenshot({ path: join(SHOTS, "admin-requests-tray.png") });
 
@@ -154,7 +154,7 @@ test("approve a pair request; it queues as one row and can be disbanded", async 
   await expect(tray).toHaveCount(0);
   const pairRow = page.getByTestId("queue-row").filter({ hasText: "OrgAna + OrgBen" });
   await expect(pairRow).toBeVisible();
-  await expect(pairRow).toContainText("🔗");
+  await expect(pairRow.getByLabel("Pair")).toBeVisible();
   await expect(page.getByTestId("queue-row")).toHaveCount(4); // pair + 3 solos
   const { data: approved } = await admin.from("stacks").select("status").eq("id", st.id).single();
   expect(approved?.status).toBe("active");
@@ -207,15 +207,15 @@ test("end a match with a score; the court shows it after", async ({ page }) => {
 
   const court1 = page.getByTestId("court-Court 1");
   await expect(court1).toHaveAttribute("data-state", "in_play");
-  await court1.getByRole("button", { name: "Court 1 menu" }).click();
-  await page.getByRole("menuitem", { name: "End match…" }).click();
+  await page.screenshot({ path: join(SHOTS, "admin-court-in-play.png") });
+  // Three taps on the card: Enter score → who won → the other side's points.
+  await court1.getByRole("button", { name: "Enter score" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("radio", { name: /Enter score/ })).toHaveAttribute("aria-checked", "true");
-  // 11–7 by default → make it 11–9.
-  await dialog.getByRole("button", { name: /OrgS3 · OrgS4 plus one/ }).click();
-  await dialog.getByRole("button", { name: /OrgS3 · OrgS4 plus one/ }).click();
+  await dialog.getByTestId("winner-0").click();
+  await dialog.getByTestId("loser-9").click();
+  await page.screenshot({ path: join(SHOTS, "admin-score-pad.png") });
   const fillAfter = page.waitForRequest((r) => r.url().endsWith(`/api/sessions/${s.sessionId}/fill`) && r.method() === "POST");
-  await dialog.getByRole("button", { name: "End 11–9" }).click();
+  await dialog.getByRole("button", { name: "Save 11–9" }).click();
   await fillAfter; // the caller POSTs /fill after freeing a court
 
   await expect(court1.getByTestId("last-score")).toContainText("11–9");
@@ -252,7 +252,8 @@ test("disputes: set the score on one, void the other", async ({ page }) => {
 
   // Set score 11–8 on the first.
   await first.getByRole("button", { name: "Set score" }).click();
-  for (let i = 0; i < 2; i++) await first.getByRole("button", { name: /OrgD3 · OrgD4 plus one/ }).click();
+  // The pad starts from the reported 11–6; one tap changes the losing score.
+  await first.getByTestId("loser-8").click();
   await first.getByRole("button", { name: "Save 11–8" }).click();
   await expect(tray.getByRole("heading")).toContainText("Disputes (1)");
   const { data: r1 } = await admin.from("matches").select("status, score_a, score_b").eq("id", m1).single();
@@ -271,7 +272,8 @@ test("kiosk: set a PIN, add a walk-in, reset, exit with the PIN", async ({ page 
   const s = await seed("kiosk", 1, []);
   await holdAutoFill(page);
   await signIn(page, `/admin/sessions/${s.sessionId}`);
-  await page.getByRole("link", { name: "Kiosk mode" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Kiosk mode" }).click();
   await page.waitForURL(/\/kiosk$/);
 
   const kiosk = page.getByTestId("kiosk");
@@ -321,8 +323,8 @@ test("auto-fill off: banner and prominent empty courts; settings sheet toggles i
   if (afe) throw afe;
   await holdAutoFill(page);
   await signIn(page, `/admin/sessions/${s.sessionId}`);
-  await expect(page.getByTestId("auto-fill-off")).toContainText("Auto-fill off — approve each court");
-  await page.getByRole("button", { name: "⚙ Settings" }).click();
+  await expect(page.getByTestId("auto-fill-off")).toContainText("Auto-fill is off");
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("switch", { name: "Auto-fill courts" }).click();
   await expect(page.getByTestId("auto-fill-off")).toHaveCount(0);
   const { data } = await admin.from("sessions").select("auto_fill").eq("id", s.sessionId).single();

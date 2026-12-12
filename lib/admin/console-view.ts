@@ -133,6 +133,8 @@ export interface ConsoleView {
   requests: StackRequestView[];
   /** Disputed matches, oldest first. */
   disputes: DisputeView[];
+  /** Reported scores the other team hasn't confirmed yet (auto-confirm after 10 min). */
+  pendingScores: DisputeView[];
   /** Distinct tags of the session's active courts (queue tag filter). */
   tags: string[];
   /** sessions.auto_fill (default on). */
@@ -391,25 +393,28 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
 
   // --- Disputes ----------------------------------------------------------------
   const labelOf = new Map(data.courts.map((c) => [c.id, c.label]));
-  const disputes: DisputeView[] = data.matches
-    .filter((m) => m.status === "disputed")
-    .sort((a, b) => (ms(a.ended_at) ?? 0) - (ms(b.ended_at) ?? 0))
-    .map((m) => {
-      const reporterTeam = m.reported_by
-        ? (data.matchPlayers.find((mp) => mp.match_id === m.id && mp.player_id === m.reported_by)?.team ?? null)
-        : null;
-      return {
-        matchId: m.id,
-        courtLabel: labelOf.get(m.court_id) ?? "Court",
-        teamA: teamNames(m.id, "A"),
-        teamB: teamNames(m.id, "B"),
-        scoreA: m.score_a,
-        scoreB: m.score_b,
-        reportedBy: m.reported_by ? nameOf(m.reported_by) : null,
-        reportedTeam: reporterTeam === "A" || reporterTeam === "B" ? reporterTeam : null,
-        endedAt: m.ended_at,
-      };
-    });
+  const toScoreView = (m: MatchRow): DisputeView => {
+    const reporterTeam = m.reported_by
+      ? (data.matchPlayers.find((mp) => mp.match_id === m.id && mp.player_id === m.reported_by)?.team ?? null)
+      : null;
+    return {
+      matchId: m.id,
+      courtLabel: labelOf.get(m.court_id) ?? "Court",
+      teamA: teamNames(m.id, "A"),
+      teamB: teamNames(m.id, "B"),
+      scoreA: m.score_a,
+      scoreB: m.score_b,
+      reportedBy: m.reported_by ? nameOf(m.reported_by) : null,
+      reportedTeam: reporterTeam === "A" || reporterTeam === "B" ? reporterTeam : null,
+      endedAt: m.ended_at,
+    };
+  };
+  const byEnded = (a: MatchRow, b: MatchRow) => (ms(a.ended_at) ?? 0) - (ms(b.ended_at) ?? 0);
+  const disputes = data.matches.filter((m) => m.status === "disputed").sort(byEnded).map(toScoreView);
+  const pendingScores = data.matches
+    .filter((m) => m.status === "completed" && m.score_a != null && m.reported_by != null && m.confirmed_at == null)
+    .sort(byEnded)
+    .map(toScoreView);
 
   const tags = [...new Set(courts.map((c) => c.tag?.trim()).filter((t): t is string => !!t))].sort((a, b) =>
     a.localeCompare(b),
@@ -418,6 +423,7 @@ export function deriveConsoleView(data: ConsoleData, now: number): ConsoleView {
   return {
     requests,
     disputes,
+    pendingScores,
     tags,
     autoFill: session.auto_fill ?? true,
     courts,

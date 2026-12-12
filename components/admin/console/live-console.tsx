@@ -11,6 +11,18 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
+import {
+  ArrowLeft,
+  MoreHorizontal,
+  Pause,
+  Play,
+  Power,
+  QrCode,
+  ScrollText,
+  Settings,
+  Tablet,
+  Undo2,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,11 +45,12 @@ import type { ConsoleData, PlayerStatus } from "@/lib/admin/types";
 import { useSessionChannel } from "@/lib/realtime/useSessionChannel";
 
 import { useStaff } from "../admin-gate";
+import { Menu, MenuItem } from "../menu";
 import { StatusBadge } from "../status-badge";
 import { ClaimCodeDialog } from "./claim-code";
 import { ConfirmDialog, type ConfirmRequest } from "./confirm-dialog";
 import { CourtCard, type CourtActions } from "./court-card";
-import { DisputesTray } from "./disputes-tray";
+import { DisputesTray, PendingScoresTray } from "./disputes-tray";
 import { EndMatchDialog } from "./end-match-dialog";
 import { FillDialog } from "./fill-dialog";
 import { QrDialog } from "./qr-dialog";
@@ -66,7 +79,7 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [fillCourt, setFillCourt] = useState<{ id: string; label: string } | null>(null);
   const [subCourt, setSubCourt] = useState<CourtView | null>(null);
-  const [endCourt, setEndCourt] = useState<CourtView | null>(null);
+  const [endCourt, setEndCourt] = useState<{ court: CourtView; mode: "score" | "none" } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -189,9 +202,15 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         d[slot] = null;
         return { ...prev, [courtId]: d };
       }),
-    endMatch: (c) => setEndCourt(c),
+    endMatch: (c, mode) => setEndCourt({ court: c, mode }),
     substitute: (c) => setSubCourt(c),
     checkIn: (matchId, p) => void run(() => staffRpc.checkIn(sb, matchId, p.id), { success: `${p.name} checked in` }),
+    checkInAll: (c) =>
+      void run(() => staffRpc.checkInAll(sb, c.match!.id), { success: `${c.label}: everyone checked in` }),
+    confirmScore: (c) =>
+      void run(() => staffRpc.confirmScore(sb, c.lastScore!.matchId), {
+        success: `${c.label}: ${c.lastScore!.a}–${c.lastScore!.b} confirmed`,
+      }),
   };
 
   const setStatus = (p: ConsolePlayer, status: PlayerStatus, success: string) =>
@@ -239,6 +258,9 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         onConfirm: () => run(() => staffRpc.declineStack(sb, r.id), { success: "Request declined" }),
       }),
   };
+
+  const confirmPending = (d: DisputeView) =>
+    run(() => staffRpc.confirmScore(sb, d.matchId), { success: `${d.courtLabel}: ${d.scoreA}–${d.scoreB} confirmed` });
 
   const disputeActions = {
     resolve: (d: DisputeView, a: number, b: number) =>
@@ -309,26 +331,22 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
       ) : null}
 
       <header className="mb-4 flex flex-wrap items-center gap-2">
-        <Link href="/admin" className="mr-1 text-muted-foreground underline">
-          ←
+        <Link href="/admin" aria-label="Sessions" className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-muted">
+          <ArrowLeft className="size-5" />
         </Link>
         <h1 className="mr-1 text-2xl font-bold">{session.name || "Session"}</h1>
-        <StatusBadge status={session.status} />
-        <span className="ml-2 text-base text-muted-foreground">
-          Preset: <strong className="text-foreground">{PRESET_LABELS[session.preset as "fair"]?.label ?? session.preset}</strong>
+        {paused ? <StatusBadge status={session.status} /> : null}
+        <span className="ml-1 text-base text-muted-foreground">
+          {PRESET_LABELS[session.preset as "fair"]?.label ?? session.preset}
         </span>
         <div className="ml-auto flex flex-wrap gap-2">
-          <HeaderButton onClick={() => setQrOpen(true)}>Show join QR</HeaderButton>
-          <HeaderButton onClick={() => setSettingsOpen(true)}>⚙ Settings</HeaderButton>
-          <Link
-            href={`/admin/sessions/${sessionId}/kiosk`}
-            className="inline-flex h-12 items-center rounded-full border px-4 font-medium"
-          >
-            Kiosk mode
-          </Link>
+          <HeaderButton onClick={() => setQrOpen(true)} icon={<QrCode className="size-5" />}>
+            Join QR
+          </HeaderButton>
           {paused ? (
             <HeaderButton
               disabled={busy}
+              icon={<Play className="size-5" />}
               onClick={() =>
                 run(async () => {
                   await setSessionStatus(sb, sessionId, "live");
@@ -336,51 +354,63 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
                 }, { success: "Session resumed", fill: true })
               }
             >
-              ▶ Resume
+              Resume
             </HeaderButton>
           ) : (
             <HeaderButton
               disabled={busy}
+              icon={<Pause className="size-5" />}
               onClick={() => run(() => setSessionStatus(sb, sessionId, "paused"), { success: "Session paused" })}
             >
-              ⏸ Pause
+              Pause
             </HeaderButton>
           )}
           <HeaderButton
             disabled={busy}
-            onClick={() =>
-              run(() => staffRpc.undoLast(sb, sessionId), { success: "Last call undone", fill: true })
+            icon={<Undo2 className="size-5" />}
+            onClick={() => run(() => staffRpc.undoLast(sb, sessionId), { success: "Last call undone", fill: true })}
+          >
+            Undo call
+          </HeaderButton>
+          <HeaderButton onClick={() => setSettingsOpen(true)} icon={<Settings className="size-5" />}>
+            Settings
+          </HeaderButton>
+          <Menu
+            label="More"
+            trigger={
+              <button className="grid size-12 place-items-center rounded-full border" aria-label="More">
+                <MoreHorizontal className="size-5" />
+              </button>
             }
           >
-            ↶ Undo
-          </HeaderButton>
-          <Link
-            href={`/admin/sessions/${sessionId}/audit`}
-            className="inline-flex h-12 items-center rounded-full border px-4 font-medium"
-          >
-            Audit log
-          </Link>
-          <HeaderButton
-            danger
-            disabled={busy}
-            onClick={() =>
-              setConfirm({
-                title: `End ${session.name || "this session"}?`,
-                body: "Courts stop filling and players see their session summary. This can't be undone.",
-                confirmLabel: "End session",
-                danger: true,
-                onConfirm: () => run(() => setSessionStatus(sb, sessionId, "ended"), { success: "Session ended" }),
-              })
-            }
-          >
-            End session
-          </HeaderButton>
+            <MenuItem onSelect={() => router.push(`/admin/sessions/${sessionId}/kiosk`)}>
+              <Tablet aria-hidden className="size-4" /> Kiosk mode
+            </MenuItem>
+            <MenuItem onSelect={() => router.push(`/admin/sessions/${sessionId}/audit`)}>
+              <ScrollText aria-hidden className="size-4" /> Audit log
+            </MenuItem>
+            <MenuItem
+              danger
+              disabled={busy}
+              onSelect={() =>
+                setConfirm({
+                  title: `End ${session.name || "this session"}?`,
+                  body: "Courts stop filling and players see their session summary. This can't be undone.",
+                  confirmLabel: "End session",
+                  danger: true,
+                  onConfirm: () => run(() => setSessionStatus(sb, sessionId, "ended"), { success: "Session ended" }),
+                })
+              }
+            >
+              <Power aria-hidden className="size-4" /> End session…
+            </MenuItem>
+          </Menu>
         </div>
       </header>
 
       {paused ? (
         <p className="mb-3 rounded-lg bg-muted px-4 py-2 font-medium" role="status">
-          ⏸ Paused. Courts won&apos;t fill until you resume. Players still see the queue.
+          Paused. Courts won&apos;t fill until you resume. Players still see the queue.
         </p>
       ) : null}
 
@@ -390,7 +420,7 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
           role="status"
           data-testid="auto-fill-off"
         >
-          Auto-fill off — approve each court
+          Auto-fill is off. Fill each court yourself.
           <button className="ml-auto text-sm underline" onClick={() => setSettingsOpen(true)}>
             Change
           </button>
@@ -403,6 +433,7 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         onResolve={disputeActions.resolve}
         onVoid={disputeActions.void}
       />
+      <PendingScoresTray scores={view.pendingScores} busy={busy} onConfirm={(d) => void confirmPending(d)} />
 
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
         <section aria-label="Courts" className="grid content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -453,7 +484,8 @@ export function LiveConsole({ sessionId }: { sessionId: string }) {
         }}
       />
       <EndMatchDialog
-        court={endCourt}
+        court={endCourt?.court ?? null}
+        mode={endCourt?.mode ?? "score"}
         onClose={() => setEndCourt(null)}
         onEnd={async (c, score) => {
           // Errors surface inside the dialog; success frees the court and refills.
@@ -493,23 +525,20 @@ function HeaderButton({
   children,
   onClick,
   disabled,
-  danger,
+  icon,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   disabled?: boolean;
-  danger?: boolean;
+  icon?: React.ReactNode;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      className={
-        danger
-          ? "h-12 rounded-full border border-danger/50 px-4 font-semibold text-danger disabled:opacity-50"
-          : "h-12 rounded-full border px-4 font-medium disabled:opacity-50"
-      }
+      className="flex h-12 items-center gap-2 rounded-full border px-4 font-medium disabled:opacity-50"
     >
+      {icon}
       {children}
     </button>
   );
