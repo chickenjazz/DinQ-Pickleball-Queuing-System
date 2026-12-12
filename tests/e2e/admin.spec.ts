@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import { gateScript } from "./timer-gate";
+
 /**
  * Organizer e2e (port 3002): log in, create a session, add 4 walk-ins, start,
  * fill a court, end the match.
@@ -92,6 +94,9 @@ test("anonymous player on this device gets the organizer login", async ({ page, 
 
 test("organizer runs a session end to end", async ({ page }) => {
   test.setTimeout(120_000);
+  // Hold the console's 15 s /tick auto-fill so it can't fill Court 1 while the
+  // walk-ins are being added (that would leave nobody for the manual Fill).
+  await page.context().addInitScript(gateScript);
   await signIn(page);
 
   // --- Setup ---------------------------------------------------------------

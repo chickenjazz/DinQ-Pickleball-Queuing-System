@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database } from "../../lib/supabase/database.types";
 import { epochMs } from "../../lib/time";
+import { gateScript } from "./timer-gate";
 
 /**
  * Phase-1 loop across the four apps, against real routes and the local Supabase
@@ -62,33 +63,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (sessionId) await admin.from("sessions").update({ status: "ended" }).eq("id", sessionId);
 });
-
-/** Capture 15 s intervals; window.__fireGated() runs the live ones once. */
-function gateScript() {
-  const w = window as unknown as {
-    __gated: Map<number, { fn: (...a: unknown[]) => void; args: unknown[] }>;
-    __fireGated: () => number;
-  };
-  const realSet = window.setInterval.bind(window);
-  const realClear = window.clearInterval.bind(window);
-  w.__gated = new Map();
-  window.setInterval = ((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
-    if (ms === 15_000) {
-      const id = realSet(() => undefined, 2 ** 30);
-      w.__gated.set(id, { fn, args });
-      return id;
-    }
-    return realSet(fn, ms, ...args);
-  }) as typeof window.setInterval;
-  window.clearInterval = ((id?: number) => {
-    if (id !== undefined) w.__gated.delete(id);
-    realClear(id);
-  }) as typeof window.clearInterval;
-  w.__fireGated = () => {
-    for (const g of w.__gated.values()) g.fn(...g.args);
-    return w.__gated.size;
-  };
-}
 
 async function newContext(browser: Browser, baseURL: string, opts: Parameters<Browser["newContext"]>[0] = {}) {
   const ctx = await browser.newContext({ baseURL, ...opts });
