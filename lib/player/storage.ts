@@ -24,3 +24,8 @@ export const rememberName = (name: string) => set(NAME_KEY, name.trim());
 /** The last join token this device used for a session, so "Rejoin" works from /s. */
 export const rememberedToken = (sessionId: string) => get(tokenKey(sessionId));
 export const rememberToken = (sessionId: string, token: string) => set(tokenKey(sessionId), token);
+
+/** Declined stacks already explained with a toast on this device. */
+const declinedKey = (stackId: string) => `dinq:declined:${stackId}`;
+export const isDeclinedAcknowledged = (stackId: string) => get(declinedKey(stackId)) === "1";
+export const acknowledgeDeclined = (stackId: string) => set(declinedKey(stackId), "1");

@@ -18,6 +18,7 @@ function sp(player_id: string, waitMin: number, extra: Partial<SessionPlayerRow>
     idle_prompted_at: null,
     kicked_at: null,
     left_at: null,
+    court_tag_pref: null,
     ...extra,
   };
 }
@@ -34,6 +35,7 @@ function snapshot(overrides: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
       checkin_seconds: 120,
       avg_game_seconds: 900,
       break_timeout_minutes: 45,
+      stacks_enabled: true,
     },
     venue: { id: "v1", name: "Test Club", rating_mode: "internal" },
     me: { id: "me", display_name: "Jess", self_rating: 3.5, dupr_rating: null, dupr_id: null, is_walk_in: false },
@@ -51,6 +53,11 @@ function snapshot(overrides: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
       { id: "c3", label: "Court 3", sort_order: 3, active: false },
     ],
     sessionCourts: [],
+    stacks: [],
+    stackMembers: [],
+    myStacksRpc: null,
+    finishedMatches: [],
+    finishedMatchPlayers: [],
     ...overrides,
   };
 }
@@ -80,7 +87,7 @@ describe("deriveQueueView", () => {
   });
 
   it("drops courts switched off for the session", () => {
-    const v = deriveQueueView(snapshot({ sessionCourts: [{ court_id: "c2", active: false }] }));
+    const v = deriveQueueView(snapshot({ sessionCourts: [{ court_id: "c2", active: false, tag: null }] }));
     expect(v.courts.map((c) => c.courtId)).toEqual(["c1"]);
     expect(v.activeCourts).toBe(1);
   });
@@ -258,5 +265,157 @@ describe("deriveQueueView", () => {
     expect(v.upNext[0][0]).toBe("Player");
     expect(v.sessionName).toBe("Open play");
     expect(v.ratingMode).toBe("internal");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2: stacks, court tags, scores
+// ---------------------------------------------------------------------------
+import type { MyStackRpcEntry, StackMemberRow, StackRow } from "./types";
+
+function stack(id: string, kind: "group" | "pair", status: StackRow["status"], members: string[]) {
+  const st: StackRow = { id, kind, code: "ABCD", status, created_at: iso(0), ended_at: null };
+  const sm: StackMemberRow[] = members.map((player_id, i) => ({ stack_id: id, player_id, created_at: iso(i) }));
+  return { st, sm };
+}
+
+describe("deriveQueueView — stacks", () => {
+  // Queue by wait: ana 0, ben 1, me 2, cy 3, dee 4, eli 5, fay 6
+  const players = [sp("ana", 0), sp("ben", 1), sp("me", 2), sp("cy", 3), sp("dee", 4), sp("eli", 5), sp("fay", 6)];
+
+  it("a queued stack of 4 plays at its latest member's turn; earlier members are held", () => {
+    const { st, sm } = stack("g1", "group", "active", ["me", "ana", "eli", "dee"]);
+    const v = deriveQueueView(snapshot({ sessionPlayers: players, stacks: [st], stackMembers: sm }));
+    // Units: ben (1), cy (3), then the stack at eli's wait (5), then fay (6).
+    expect(v.upNext[0]).toEqual(["Ben", "Cy", "Ana", "You"]);
+    const mine = v.myStacks[0];
+    expect(mine.playsAtPosition).toBe(3);
+    expect(mine.latestName).toBe("Eli");
+    expect(mine.members.find((m) => m.name === "Eli")?.isLatest).toBe(true);
+    expect(v.position).toBe(3);
+    expect(v.playersAhead).toBe(2);
+    expect(v.held).toBe(true);
+    expect(mine.held).toBe(true);
+  });
+
+  it("the latest member is not held and sees the stack's position", () => {
+    const { st, sm } = stack("g1", "group", "active", ["me", "ana", "ben", "cy"]);
+    const lateMe = players.map((p) => (p.player_id === "me" ? { ...p, wait_since: iso(9) } : p));
+    const v = deriveQueueView(snapshot({ sessionPlayers: lateMe, stacks: [st], stackMembers: sm }));
+    expect(v.held).toBe(false);
+    expect(v.myStacks[0].latestName).toBe("You");
+    // dee 4, eli 5, fay 6 are ahead of the stack (at my wait 9).
+    expect(v.position).toBe(4);
+  });
+
+  it("a forming stack does not change anyone's place", () => {
+    const { st, sm } = stack("g1", "group", "forming", ["me", "ana"]);
+    const v = deriveQueueView(snapshot({ sessionPlayers: players, stacks: [st], stackMembers: sm }));
+    expect(v.position).toBe(3);
+    expect(v.held).toBe(false);
+    expect(v.myStacks[0]).toMatchObject({ status: "forming", size: 4, playsAtPosition: null, code: "ABCD" });
+    expect(v.myStacks[0].members.map((m) => m.name)).toEqual(["You", "Ana"]);
+  });
+
+  it("a member on break shows as 'waiting on' and is skipped in the queue", () => {
+    const { st, sm } = stack("g1", "group", "active", ["me", "ana", "ben", "dee"]);
+    const withBreak = players.map((p) => (p.player_id === "ben" ? { ...p, status: "break" as const } : p));
+    const v = deriveQueueView(snapshot({ sessionPlayers: withBreak, stacks: [st], stackMembers: sm }));
+    expect(v.myStacks[0].waitingOn).toEqual(["Ben"]);
+    // cy (3) is ahead of the stack (dee's wait 4).
+    expect(v.myStacks[0].playsAtPosition).toBe(2);
+  });
+
+  it("a pair: partner name, pair position, never 'held'", () => {
+    const { st, sm } = stack("p1", "pair", "active", ["me", "ana"]);
+    const v = deriveQueueView(snapshot({ sessionPlayers: players, stacks: [st], stackMembers: sm }));
+    const pair = v.myStacks[0];
+    expect(pair.partnerName).toBe("Ana");
+    expect(pair.size).toBe(2);
+    // The pair queues at my wait (2): ben (1) is ahead.
+    expect(pair.playsAtPosition).toBe(2);
+    expect(v.position).toBe(2);
+    expect(v.held).toBe(false);
+  });
+
+  it("other players' stacks move them behind me", () => {
+    const { st, sm } = stack("g9", "group", "active", ["ana", "ben", "cy", "fay"]);
+    const v = deriveQueueView(snapshot({ sessionPlayers: players, stacks: [st], stackMembers: sm }));
+    expect(v.myStacks).toEqual([]);
+    expect(v.position).toBe(1);
+    expect(v.upNext[0]).toEqual(["You", "Dee", "Eli", "Ana"]);
+  });
+
+  it("reports declined stacks I was in", () => {
+    const { st, sm } = stack("g1", "group", "declined", ["me", "ana"]);
+    const v = deriveQueueView(snapshot({ stacks: [st], stackMembers: sm }));
+    expect(v.declinedStackIds).toEqual(["g1"]);
+    expect(v.myStacks).toEqual([]);
+  });
+
+  it("get_my_stacks decides membership; table rows add placement", () => {
+    const { st, sm } = stack("p1", "pair", "active", ["me", "ana"]);
+    const rpc: MyStackRpcEntry[] = [
+      {
+        id: "p1",
+        kind: "pair",
+        code: "WXYZ",
+        status: "active",
+        members: [
+          { name: "Jess", ready: true, isMe: true },
+          { name: "Ana", ready: false, isMe: false },
+        ],
+        playsAtPosition: 7,
+      },
+    ];
+    const v = deriveQueueView(snapshot({ sessionPlayers: players, stacks: [st], stackMembers: sm, myStacksRpc: rpc }));
+    expect(v.myStacks[0]).toMatchObject({ code: "WXYZ", playsAtPosition: 2, partnerName: "Ana", waitingOn: [] });
+    expect(v.myStacks[0].members[0].name).toBe("You");
+    // RPC-only stack (no table rows visible): its own position is used.
+    const v2 = deriveQueueView(snapshot({ myStacksRpc: rpc }));
+    expect(v2.myStacks[0].playsAtPosition).toBe(7);
+  });
+});
+
+describe("deriveQueueView — court tags and preference", () => {
+  it("lists distinct tags of active session courts, and my preference", () => {
+    const v = deriveQueueView(
+      snapshot({
+        sessionPlayers: [sp("me", 0, { court_tag_pref: "Beginner" })],
+        sessionCourts: [
+          { court_id: "c1", active: true, tag: "Competitive" },
+          { court_id: "c2", active: true, tag: "Beginner" },
+          { court_id: "c3", active: true, tag: "Hidden" }, // court inactive at the venue
+        ],
+      }),
+    );
+    expect(v.courtTags).toEqual(["Beginner", "Competitive"]);
+    expect(v.courtTagPref).toBe("Beginner");
+  });
+
+  it("no tags → empty list", () => {
+    expect(deriveQueueView(snapshot()).courtTags).toEqual([]);
+  });
+});
+
+describe("deriveQueueView — scores", () => {
+  it("surfaces a confirm prompt for the other team's report, and recent games", () => {
+    const v = deriveQueueView(
+      snapshot({
+        finishedMatches: [
+          { id: "m1", status: "completed", score_a: 11, score_b: 7, reported_by: "ana", confirmed_by: null, ended_at: iso(30) },
+        ],
+        finishedMatchPlayers: [
+          { match_id: "m1", player_id: "ana", team: "A", checked_in_at: iso(1) },
+          { match_id: "m1", player_id: "ben", team: "A", checked_in_at: iso(1) },
+          { match_id: "m1", player_id: "me", team: "B", checked_in_at: iso(1) },
+          { match_id: "m1", player_id: "cy", team: "B", checked_in_at: iso(1) },
+        ],
+      }),
+    );
+    expect(v.confirmPrompts).toEqual([
+      { matchId: "m1", myScore: 7, theirScore: 11, opponents: ["Ana", "Ben"], expiresAt: T0 + 40 * 60_000 },
+    ]);
+    expect(v.recentGames[0]).toMatchObject({ state: "pending", won: false, teammates: ["Cy"] });
   });
 });

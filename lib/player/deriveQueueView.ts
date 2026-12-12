@@ -1,12 +1,16 @@
 import { estimateGamesUntilPlay, estimateWaitMinutes } from "@/lib/matchmaking";
 import { epochMs } from "@/lib/time";
 
+import { deriveScoreViews, type ConfirmPromptView, type RecentGameView } from "./scores";
 import type {
   MatchStatus,
+  MyStackRpcEntry,
   PlayerSnapshot,
   RatingMode,
   SessionPlayerRow,
   SessionStatus,
+  StackKind,
+  StackStatus,
 } from "./types";
 
 /** Which full screen /s/[sessionId] shows. */
@@ -48,6 +52,36 @@ export interface MyMatchView {
   checkedIn: boolean;
 }
 
+export interface StackMemberView {
+  name: string;
+  /** Ready in the queue (not on break / left). */
+  ready: boolean;
+  isMe: boolean;
+  /** The member who waited least: the stack plays at their turn. */
+  isLatest: boolean;
+}
+
+/** A stack I'm in (DESIGN §3.2 "My stack"). */
+export interface MyStackView {
+  id: string;
+  kind: StackKind;
+  /** 4 for a group, 2 for a pair. */
+  size: number;
+  code: string;
+  status: StackStatus;
+  members: StackMemberView[];
+  /** 1-based queue position the stack plays at (queued stacks only). */
+  playsAtPosition: number | null;
+  /** Name of the latest member ("You" for me), whose turn the stack plays at. */
+  latestName: string | null;
+  /** I was ahead of the latest member: my own place is held for the stack (groups only). */
+  held: boolean;
+  /** Members not ready (on break), by name. */
+  waitingOn: string[];
+  /** For a pair: my partner's name. */
+  partnerName: string | null;
+}
+
 export interface QueueView {
   screen: PlayerScreen;
   sessionId: string;
@@ -58,8 +92,26 @@ export interface QueueView {
   ratingMode: RatingMode;
   myPlayerId: string | null;
   myName: string | null;
-  /** 1-based place among ready players, or null when not waiting. */
+  /**
+   * 1-based place among ready players, or null when not waiting. In a queued stack
+   * it is the stack's place (the latest member's turn).
+   */
   position: number | null;
+  /** My place is held for my queued stack of 4: show "Held for your stack" instead of #N. */
+  held: boolean;
+  /** Stacks I'm in: forming / pending_approval / active / playing. */
+  myStacks: MyStackView[];
+  /** Ids of my stacks the organizer declined (toast once). */
+  declinedStackIds: string[];
+  /** Opponents reported a score I should confirm or dispute (filter by expiresAt at render). */
+  confirmPrompts: ConfirmPromptView[];
+  /** My finished games this session, newest first. */
+  recentGames: RecentGameView[];
+  stacksEnabled: boolean;
+  /** Distinct tags of the session's active courts (empty: no court preference item). */
+  courtTags: string[];
+  /** My court tag preference; null = any court. */
+  courtTagPref: string | null;
   playersAhead: number | null;
   queueLength: number;
   /** Estimated minutes until called; null when no estimate is possible. */
@@ -105,10 +157,14 @@ function byQueueOrder(a: SessionPlayerRow, b: SessionPlayerRow): number {
   return a.player_id < b.player_id ? -1 : a.player_id > b.player_id ? 1 : 0;
 }
 
+const OPEN_STACK: StackStatus[] = ["forming", "pending_approval", "active", "playing"];
+export const stackSize = (kind: StackKind) => (kind === "group" ? 4 : 2);
+
 /**
  * Pure: turn the raw rows of one session into what the player screen renders.
- * Queue order matches the database's queue_head(): ready players, not in an active
- * match, by wait_since then player id. (Phase 2 stacks are not reflected yet.)
+ * Queue order matches public_session_board / the engine: ready players, not in an
+ * active match, by their unit's wait (an approved stack queues at its latest
+ * member's wait_since, PRD §7 rule 3), then their own wait_since, then player id.
  */
 export function deriveQueueView(snap: PlayerSnapshot): QueueView {
   const { session, venue, me } = snap;
@@ -153,11 +209,96 @@ export function deriveQueueView(snap: PlayerSnapshot): QueueView {
     };
   });
 
+  // Stacks: an approved (active) stack queues at max(member.wait_since).
+  const spById = new Map(snap.sessionPlayers.map((sp) => [sp.player_id, sp]));
+  const membersOf = new Map<string, string[]>();
+  for (const m of [...snap.stackMembers].sort((a, b) => ms(a.created_at) - ms(b.created_at))) {
+    const list = membersOf.get(m.stack_id) ?? [];
+    list.push(m.player_id);
+    membersOf.set(m.stack_id, list);
+  }
+  const latestMemberOf = (stackId: string): SessionPlayerRow | null => {
+    let latest: SessionPlayerRow | null = null;
+    for (const pid of membersOf.get(stackId) ?? []) {
+      const row = spById.get(pid);
+      if (row && (!latest || byQueueOrder(row, latest) > 0)) latest = row;
+    }
+    return latest;
+  };
+  // Groups first so a player in both an active group and pair is placed with the group.
+  const activeStacks = snap.stacks
+    .filter((st) => st.status === "active")
+    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "group" ? -1 : 1));
+  const unitWait = new Map<string, number>();
+  const activeStackOf = new Map<string, string>();
+  for (const st of activeStacks) {
+    const latest = latestMemberOf(st.id);
+    if (!latest) continue;
+    for (const pid of membersOf.get(st.id) ?? []) {
+      if (activeStackOf.has(pid)) continue;
+      activeStackOf.set(pid, st.id);
+      unitWait.set(pid, ms(latest.wait_since));
+    }
+  }
+  const unitKey = (sp: SessionPlayerRow) => unitWait.get(sp.player_id) ?? ms(sp.wait_since);
+
   const queue = snap.sessionPlayers
     .filter((sp) => sp.status === "ready" && !sp.kicked_at && !inActiveMatch.has(sp.player_id))
-    .sort(byQueueOrder);
+    .sort((a, b) => unitKey(a) - unitKey(b) || byQueueOrder(a, b));
+  const queueIndex = new Map(queue.map((sp, i) => [sp.player_id, i]));
 
   const mine = me ? snap.sessionPlayers.find((sp) => sp.player_id === me.id) : undefined;
+
+  // My stacks, from the table rows; get_my_stacks (when available) decides which are mine.
+  const localStacks: MyStackView[] = [];
+  if (me) {
+    for (const st of snap.stacks) {
+      if (!OPEN_STACK.includes(st.status)) continue;
+      const ids = membersOf.get(st.id) ?? [];
+      if (!ids.includes(me.id)) continue;
+      const latest = st.status === "active" ? latestMemberOf(st.id) : null;
+      const firstIndex = ids.reduce<number | null>((best, pid) => {
+        const i = queueIndex.get(pid);
+        return i === undefined ? best : best === null ? i : Math.min(best, i);
+      }, null);
+      const queued = st.status === "active" && activeStackOf.get(me.id) === st.id;
+      const members = ids.map((pid) => {
+        const row = spById.get(pid);
+        return {
+          name: label(pid),
+          ready: row?.status === "ready" || row?.status === "called" || row?.status === "on_court",
+          isMe: pid === me.id,
+          isLatest: !!latest && latest.player_id === pid,
+        };
+      });
+      localStacks.push({
+        id: st.id,
+        kind: st.kind,
+        size: stackSize(st.kind),
+        code: st.code,
+        status: st.status,
+        members,
+        playsAtPosition: queued && firstIndex !== null ? firstIndex + 1 : null,
+        latestName: latest ? label(latest.player_id) : null,
+        held:
+          queued &&
+          st.kind === "group" &&
+          !!latest &&
+          !!mine &&
+          latest.player_id !== me.id &&
+          ms(mine.wait_since) < ms(latest.wait_since),
+        waitingOn: members.filter((m) => !m.ready).map((m) => m.name),
+        partnerName: st.kind === "pair" ? (members.find((m) => !m.isMe)?.name ?? null) : null,
+      });
+    }
+  }
+  const myStacks = mergeMyStacks(localStacks, snap.myStacksRpc);
+  const declinedStackIds = me
+    ? snap.stacks
+        .filter((st) => st.status === "declined" && (membersOf.get(st.id) ?? []).includes(me.id))
+        .map((st) => st.id)
+    : [];
+  const queuedStack = myStacks.find((st) => st.status === "active" && st.playsAtPosition !== null) ?? null;
 
   // My active match, if any.
   let myMatch: MyMatchView | null = null;
@@ -199,7 +340,21 @@ export function deriveQueueView(snap: PlayerSnapshot): QueueView {
   const running = runningCourts(activeCourts.length, freeCourts);
 
   const myIndex = screen === "waiting" && me ? queue.findIndex((sp) => sp.player_id === me.id) : -1;
-  const playersAhead = myIndex >= 0 ? myIndex : null;
+  // In a queued stack my turn is the stack's turn (the latest member's).
+  const unitIndex = myIndex >= 0 && queuedStack?.playsAtPosition ? queuedStack.playsAtPosition - 1 : myIndex;
+  const playersAhead = unitIndex >= 0 ? unitIndex : null;
+
+  const tagged = new Set(activeCourts.map((c) => c.id));
+  const courtTags = Array.from(
+    new Set(
+      snap.sessionCourts
+        .filter((sc) => sc.active && tagged.has(sc.court_id) && sc.tag && sc.tag.trim())
+        .map((sc) => sc.tag!.trim()),
+    ),
+  ).sort((a, b) => a.localeCompare(b));
+  const scores = me
+    ? deriveScoreViews(snap.finishedMatches, snap.finishedMatchPlayers, me.id, label)
+    : { confirmPrompts: [], recentGames: [] };
 
   return {
     screen,
@@ -212,6 +367,14 @@ export function deriveQueueView(snap: PlayerSnapshot): QueueView {
     myPlayerId: me?.id ?? null,
     myName: me?.display_name ?? null,
     position: playersAhead === null ? null : playersAhead + 1,
+    held: screen === "waiting" && !!queuedStack?.held,
+    myStacks,
+    declinedStackIds,
+    confirmPrompts: scores.confirmPrompts,
+    recentGames: scores.recentGames,
+    stacksEnabled: session.stacks_enabled,
+    courtTags,
+    courtTagPref: mine?.court_tag_pref ?? null,
     playersAhead,
     queueLength: queue.length,
     etaMinutes:
@@ -231,4 +394,37 @@ export function deriveQueueView(snap: PlayerSnapshot): QueueView {
     idlePromptedAt: mine?.idle_prompted_at ?? null,
     stillHereDeadline: mine?.idle_prompted_at ? ms(mine.idle_prompted_at) + STILL_HERE_GRACE_MS : null,
   };
+}
+
+/**
+ * get_my_stacks is the authority on which stacks are mine and who is in them; the
+ * table rows add queue placement. Without the RPC, the table-derived list stands.
+ */
+export function mergeMyStacks(local: MyStackView[], rpc: MyStackRpcEntry[] | null): MyStackView[] {
+  if (!rpc) return local;
+  const byId = new Map(local.map((st) => [st.id, st]));
+  const merged: MyStackView[] = rpc.map((r) => {
+    const l = byId.get(r.id);
+    const members = r.members.map((m) => {
+      const lm = l?.members.find((x) => x.isMe === m.isMe && (m.isMe || x.name === m.name));
+      // Local rows tell "on break" apart from "on a court"; the RPC only knows status = ready.
+      return { name: m.isMe ? "You" : m.name, ready: lm?.ready ?? m.ready, isMe: m.isMe, isLatest: lm?.isLatest ?? false };
+    });
+    return {
+      id: r.id,
+      kind: r.kind,
+      size: stackSize(r.kind),
+      code: r.code,
+      status: r.status,
+      members,
+      playsAtPosition: l?.playsAtPosition ?? r.playsAtPosition ?? null,
+      latestName: l?.latestName ?? null,
+      held: l?.held ?? false,
+      waitingOn: members.filter((m) => !m.ready).map((m) => m.name),
+      partnerName: r.kind === "pair" ? (members.find((m) => !m.isMe)?.name ?? null) : null,
+    };
+  });
+  // A stack on court ("playing") is not in get_my_stacks; keep the local one.
+  for (const l of local) if (l.status === "playing" && !merged.some((m) => m.id === l.id)) merged.push(l);
+  return merged;
 }

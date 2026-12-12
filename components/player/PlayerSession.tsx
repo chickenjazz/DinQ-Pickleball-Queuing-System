@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -16,45 +16,52 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   checkIn,
+  confirmScore,
   declineCall,
-  fetchPlayerSnapshot,
+  getSessionLeaderboard,
   joinSession,
+  leaveStack,
+  reportScore,
   requestFill,
   requestTick,
+  setMyCourtTagPref,
   setMyStatus,
   updateMyRating,
 } from "@/lib/player/data";
-import { deriveQueueView, type QueueView } from "@/lib/player/deriveQueueView";
+import type { MyStackView } from "@/lib/player/deriveQueueView";
 import { friendlyError } from "@/lib/player/format";
 import { DEFAULT_SELF_RATING, snapSelfRating } from "@/lib/player/levels";
-import { rememberedToken, rememberToken } from "@/lib/player/storage";
-import type { MyPlayer, PlayerStatus } from "@/lib/player/types";
-import { useSessionChannel } from "@/lib/realtime/useSessionChannel";
+import { toTeamScores } from "@/lib/player/scores";
+import { acknowledgeDeclined, isDeclinedAcknowledged, rememberedToken, rememberToken } from "@/lib/player/storage";
+import type { PlayerStatus } from "@/lib/player/types";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
-import { useAudioUnlock, useCourtCallAlerts, useNow } from "./hooks";
+import { useAudioUnlock, useCourtCallAlerts, useNow, usePlayerView } from "./hooks";
 import { ballButton, bigButton, PlayerMessage, PlayerShell } from "./PlayerShell";
 import { RatingInput, ratingPayload, type RatingValue } from "./RatingInput";
 import { ReconnectBanner } from "./ReconnectBanner";
+import { ConfirmScoreCard, RecentGames, ScoreSheet } from "./scores";
 import {
   BreakScreen,
   CalledScreen,
   OnCourtScreen,
+  QueueLinks,
   StillHereScreen,
   SummaryScreen,
   WaitingScreen,
 } from "./screens";
+import { MyStackCard } from "./stacks";
 
 const errText = (err: unknown) => friendlyError(err instanceof Error ? err.message : String(err));
 
 export function PlayerSession({ sessionId, welcome }: { sessionId: string; welcome: boolean }) {
-  const [view, setView] = useState<QueueView | null>(null);
-  const [me, setMe] = useState<MyPlayer | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [signedOut, setSignedOut] = useState(false);
+  const { view, me, loadError, notFound, signedOut, load, status } = usePlayerView(sessionId);
   const [busy, setBusy] = useState(false);
+  const [scoreOpen, setScoreOpen] = useState(false);
+  const [prefOpen, setPrefOpen] = useState(false);
+  const [answered, setAnswered] = useState<string[]>([]);
+  const [winsRank, setWinsRank] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [levelOpen, setLevelOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -69,34 +76,38 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
   const now = useNow(1000);
   useAudioUnlock();
 
-  const load = useCallback(async () => {
-    const supabase = createClient();
-    const { data } = await supabase.auth.getSession();
-    if (!data.session) {
-      setSignedOut(true);
-      return;
-    }
-    try {
-      const snap = await fetchPlayerSnapshot(supabase, sessionId);
-      if (!snap) {
-        setNotFound(true);
-        return;
-      }
-      setMe(snap.me);
-      setView(deriveQueueView(snap));
-      setLoadError(null);
-    } catch (err) {
-      setLoadError(errText(err));
-    }
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is client-only
+    setCanRejoin(!!rememberedToken(sessionId));
   }, [sessionId]);
 
+  // Explain a declined stack once (F15).
+  const declinedKey = view?.declinedStackIds.join(",") ?? "";
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
-    void load();
-    setCanRejoin(!!rememberedToken(sessionId));
-  }, [load, sessionId]);
+    if (!declinedKey) return;
+    for (const id of declinedKey.split(",")) {
+      if (isDeclinedAcknowledged(id)) continue;
+      acknowledgeDeclined(id);
+      toast("The organizer declined your stack", {
+        description: "No change to your place in line — you're queued on your own.",
+      });
+    }
+  }, [declinedKey]);
 
-  const { status } = useSessionChannel(sessionId, { onChange: () => void load() });
+  // Session summary: "You finished #N in Most wins today".
+  const summary = view?.screen === "left" || view?.screen === "ended" || view?.screen === "kicked";
+  useEffect(() => {
+    if (!summary) return;
+    let cancelled = false;
+    getSessionLeaderboard(createClient(), sessionId, "wins")
+      .then((rows) => {
+        if (!cancelled) setWinsRank(rows.find((r) => r.is_me)?.rank ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [summary, sessionId]);
 
   // "Welcome back, Rosa — you're #5" after claiming a walk-in code.
   useEffect(() => {
@@ -145,6 +156,40 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
       // decline_call already swapped in the next player; ask the server to fill anything left open.
       await requestFill(sessionId).catch(() => undefined);
     }, "No problem — you're on break, your wait is kept.");
+
+  const onReportScore = (ours: number, theirs: number) => {
+    const m = view?.myMatch;
+    if (!m) return;
+    setScoreOpen(false);
+    return run(async () => {
+      const { a, b } = toTeamScores(m.myTeam, ours, theirs);
+      await reportScore(supabase(), m.matchId, a, b);
+      // Reporting ends the match and frees the court: ask the server to refill it.
+      await requestFill(sessionId).catch(() => undefined);
+    }, "Score sent — you're back in line");
+  };
+
+  const onConfirm = (matchId: string, agree: boolean) => {
+    setAnswered((a) => [...a, matchId]);
+    return run(
+      () => confirmScore(supabase(), matchId, agree),
+      agree ? "Score confirmed ✓" : "Disputed — the organizer will sort it out",
+    );
+  };
+
+  const onLeaveStack = (st: MyStackView) =>
+    run(
+      () => leaveStack(supabase(), st.id),
+      st.kind === "pair" && st.status === "active" ? "Unstacked — you're playing solo" : "Stack cancelled — you keep your own place",
+    );
+
+  const onCourtPref = (tag: string | null) => {
+    setPrefOpen(false);
+    return run(
+      () => setMyCourtTagPref(supabase(), sessionId, tag),
+      tag ? `You'll be called for ${tag} courts` : "Any court is fine",
+    );
+  };
 
   const onRejoin = () =>
     run(async () => {
@@ -218,6 +263,7 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
 
   const showBanner = status !== "live";
   const waiting = view.screen === "waiting";
+  const prompts = view.confirmPrompts.filter((p) => p.expiresAt > now && !answered.includes(p.matchId));
 
   const headerRight = waiting ? (
     <div className="flex items-center gap-2">
@@ -244,7 +290,37 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
       <PlayerShell title={view.sessionName} right={headerRight}>
         {waiting && <p className="mb-2 text-xl font-bold">Hi {view.myName}</p>}
 
-        {view.screen === "waiting" && <WaitingScreen view={view} now={now} />}
+        {waiting && <QueueLinks sessionId={sessionId} stacksVisible={view.stacksEnabled && view.myStacks.length === 0} />}
+        {view.screen === "waiting" && (
+          <WaitingScreen
+            view={view}
+            now={now}
+            cards={
+              (prompts.length > 0 || view.myStacks.length > 0) && (
+                <div className="flex flex-col gap-3">
+                  {prompts.map((p) => (
+                    <ConfirmScoreCard
+                      key={p.matchId}
+                      prompt={p}
+                      busy={busy}
+                      onAnswer={(agree) => void onConfirm(p.matchId, agree)}
+                    />
+                  ))}
+                  {view.myStacks.map((st) => (
+                    <MyStackCard
+                      key={st.id}
+                      st={st}
+                      sessionId={sessionId}
+                      busy={busy}
+                      onLeave={() => void onLeaveStack(st)}
+                    />
+                  ))}
+                </div>
+              )
+            }
+            footer={<RecentGames games={view.recentGames} />}
+          />
+        )}
         {view.screen === "called" && view.myMatch && (
           <CalledScreen
             view={view}
@@ -254,7 +330,9 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
             onDecline={() => void onDecline()}
           />
         )}
-        {view.screen === "on_court" && <OnCourtScreen view={view} now={now} />}
+        {view.screen === "on_court" && (
+          <OnCourtScreen view={view} now={now} busy={busy} onReport={() => setScoreOpen(true)} />
+        )}
         {view.screen === "break" && (
           <BreakScreen view={view} now={now} busy={busy} onBack={() => void setStatus("ready")} />
         )}
@@ -268,7 +346,13 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
           />
         )}
         {(view.screen === "left" || view.screen === "ended" || view.screen === "kicked") && (
-          <SummaryScreen view={view} busy={busy} canRejoin={canRejoin} onRejoin={() => void onRejoin()} />
+          <SummaryScreen
+            view={view}
+            busy={busy}
+            canRejoin={canRejoin}
+            onRejoin={() => void onRejoin()}
+            winsRank={winsRank}
+          />
         )}
       </PlayerShell>
 
@@ -277,11 +361,28 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
         <SheetContent side="bottom" className="mx-auto max-w-md rounded-t-2xl px-5 pb-8">
           <SheetHeader className="px-0">
             <SheetTitle className="text-xl font-bold">Options</SheetTitle>
-            <SheetDescription className="sr-only">Edit your level or leave the session</SheetDescription>
+            <SheetDescription className="sr-only">Edit your level, stack with friends or leave the session</SheetDescription>
           </SheetHeader>
           <Button onClick={openLevel} variant="outline" className={cn(bigButton, "border-2")}>
             Edit my level
           </Button>
+          {view.stacksEnabled && (
+            <Button asChild variant="outline" className={cn(bigButton, "border-2")}>
+              <Link href={`/s/${sessionId}/stack`}>Stack with friends</Link>
+            </Button>
+          )}
+          {view.courtTags.length > 0 && (
+            <Button
+              onClick={() => {
+                setMenuOpen(false);
+                setPrefOpen(true);
+              }}
+              variant="outline"
+              className={cn(bigButton, "border-2")}
+            >
+              Court preference{view.courtTagPref ? ` · ${view.courtTagPref}` : ""}
+            </Button>
+          )}
           <Button
             onClick={() => {
               setMenuOpen(false);
@@ -292,6 +393,49 @@ export function PlayerSession({ sessionId, welcome }: { sessionId: string; welco
           >
             Leave session
           </Button>
+        </SheetContent>
+      </Sheet>
+
+      {/* Report score */}
+      {view.myMatch && (
+        <ScoreSheet
+          open={scoreOpen}
+          onOpenChange={setScoreOpen}
+          teammates={view.myMatch.teammates}
+          opponents={view.myMatch.opponents}
+          busy={busy}
+          onSubmit={(ours, theirs) => void onReportScore(ours, theirs)}
+        />
+      )}
+
+      {/* Court preference (F18) */}
+      <Sheet open={prefOpen} onOpenChange={setPrefOpen}>
+        <SheetContent side="bottom" className="mx-auto max-w-md rounded-t-2xl px-5 pb-8">
+          <SheetHeader className="px-0">
+            <SheetTitle className="text-xl font-bold">Court preference</SheetTitle>
+            <SheetDescription className="text-base text-muted-foreground">
+              We&apos;ll call you to courts with this tag.
+            </SheetDescription>
+          </SheetHeader>
+          <div role="radiogroup" aria-label="Court preference" className="flex flex-col gap-2">
+            {[null, ...view.courtTags].map((tag) => {
+              const selected = (view.courtTagPref ?? null) === tag;
+              return (
+                <Button
+                  key={tag ?? "any"}
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => void onCourtPref(tag)}
+                  disabled={busy}
+                  variant="outline"
+                  className={cn(bigButton, "justify-between border-2 px-6", selected && "border-court bg-court text-line hover:bg-court-2 hover:text-line")}
+                >
+                  <span>{tag ?? "Any court"}</span>
+                  {selected && <span aria-hidden>✓</span>}
+                </Button>
+              );
+            })}
+          </div>
         </SheetContent>
       </Sheet>
 

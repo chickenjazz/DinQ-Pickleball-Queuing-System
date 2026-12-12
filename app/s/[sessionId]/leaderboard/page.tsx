@@ -1,15 +1,26 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import { PlaceholderPage } from "@/components/placeholder-page";
+import { LeaderboardScreen } from "@/components/player/LeaderboardScreen";
+import { PlayerShell } from "@/components/player/PlayerShell";
+import { isCategory } from "@/lib/player/leaderboard";
 
 export const metadata: Metadata = { title: "Session leaderboard" };
 
-export default function SessionLeaderboardPage() {
+export default function SessionLeaderboardPage(props: PageProps<"/s/[sessionId]/leaderboard">) {
   return (
-    <PlaceholderPage
-      title="Session leaderboard"
-      phase={2}
-      description="Wins and games for everyone in tonight's session."
-    />
+    <Suspense fallback={<PlayerShell>{null}</PlayerShell>}>
+      <LeaderboardContent params={props.params} searchParams={props.searchParams} />
+    </Suspense>
   );
+}
+
+async function LeaderboardContent({
+  params,
+  searchParams,
+}: Pick<PageProps<"/s/[sessionId]/leaderboard">, "params" | "searchParams">) {
+  const { sessionId } = await params;
+  const { cat } = await searchParams;
+  const category = typeof cat === "string" && isCategory(cat) ? cat : "wins";
+  return <LeaderboardScreen key={sessionId} sessionId={sessionId} initialCategory={category} />;
 }

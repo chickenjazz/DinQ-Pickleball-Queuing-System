@@ -51,6 +51,8 @@ export function JoinForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [claimOpen, setClaimOpen] = useState(openClaim);
+  const [stackOpen, setStackOpen] = useState(false);
+  const [stackCode, setStackCode] = useState("");
 
   // Prefill the remembered name, and get this device an (anonymous) identity early so
   // joining is one round trip.
@@ -70,6 +72,11 @@ export function JoinForm({
       setError("Pick a name of 1–24 characters.");
       return;
     }
+    const code = stackOpen ? stackCode : "";
+    if (code && code.length !== 4) {
+      setError("Stack codes have 4 characters.");
+      return;
+    }
     const payload = ratingPayload(mode, rating);
     if ("error" in payload) {
       setError(payload.error);
@@ -86,7 +93,8 @@ export function JoinForm({
       if (mode === "dupr" && !rating.noDupr && rating.duprId.trim()) {
         await saveDuprId(supabase, row.player_id, rating.duprId.trim()).catch(() => undefined);
       }
-      router.replace(`/s/${row.session_id}`);
+      // With a stack code, the stack page joins it (and shows the result).
+      router.replace(code ? `/s/${row.session_id}/stack?code=${code}` : `/s/${row.session_id}`);
     } catch (err) {
       setError(friendlyError(err instanceof Error ? err.message : String(err)));
       setBusy(false);
@@ -123,6 +131,38 @@ export function JoinForm({
         </div>
 
         <RatingInput mode={mode} value={rating} onChange={setRating} />
+
+        <div className="flex flex-col gap-2">
+          <p className="text-base font-semibold">Playing with friends?</p>
+          {stackOpen ? (
+            <Input
+              aria-label="Stack code"
+              value={stackCode}
+              onChange={(e) =>
+                setStackCode(
+                  e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-HJ-NP-Z2-9]/g, "")
+                    .slice(0, 4),
+                )
+              }
+              autoCapitalize="characters"
+              autoComplete="off"
+              maxLength={4}
+              placeholder="ABCD"
+              className="h-14 text-center font-mono text-2xl font-extrabold tracking-[0.3em] uppercase"
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setStackOpen(true)}
+              className="h-12 w-full rounded-full border-2 text-base font-bold"
+            >
+              Have a stack code
+            </Button>
+          )}
+        </div>
 
         {error && (
           <p role="alert" className="rounded-xl bg-danger/10 px-4 py-3 text-base font-semibold text-danger">

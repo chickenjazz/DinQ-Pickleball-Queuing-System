@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+import { fetchPlayerSnapshot } from "@/lib/player/data";
+import { deriveQueueView, type QueueView } from "@/lib/player/deriveQueueView";
+import { friendlyError } from "@/lib/player/format";
+import type { MyPlayer } from "@/lib/player/types";
+import { useSessionChannel } from "@/lib/realtime/useSessionChannel";
+import { createClient } from "@/lib/supabase/client";
 
 /** Current time, re-rendering every `intervalMs` (for countdowns and timers). */
 export function useNow(intervalMs = 1000): number {
@@ -104,4 +111,45 @@ export function useCourtCallAlerts(active: boolean, callKey: string | null, cour
       document.title = original;
     };
   }, [active, courtLabel]);
+}
+
+// ---------------------------------------------------------------------------
+// The session snapshot, refetched on realtime changes (queue, stack pages).
+// ---------------------------------------------------------------------------
+
+export function usePlayerView(sessionId: string) {
+  const [view, setView] = useState<QueueView | null>(null);
+  const [me, setMe] = useState<MyPlayer | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
+
+  const load = useCallback(async () => {
+    const supabase = createClient();
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      setSignedOut(true);
+      return;
+    }
+    try {
+      const snap = await fetchPlayerSnapshot(supabase, sessionId);
+      if (!snap) {
+        setNotFound(true);
+        return;
+      }
+      setMe(snap.me);
+      setView(deriveQueueView(snap));
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(friendlyError(err instanceof Error ? err.message : String(err)));
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
+    void load();
+  }, [load]);
+
+  const { status } = useSessionChannel(sessionId, { onChange: () => void load() });
+  return { view, me, loadError, notFound, signedOut, load, status };
 }
